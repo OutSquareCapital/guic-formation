@@ -16,7 +16,7 @@ with app.setup:
     from pyochain.abc import PyoIterator
 
 
-@app.cell
+@app.cell(hide_code=True)
 def _():
     PARQUET = ".parquet"
     CLEAN = Path("clean_data")
@@ -101,54 +101,82 @@ def _(Ticker, button, get_all_names, tickers):
     return (selection,)
 
 
-@app.cell(hide_code=True)
+@app.cell
 def _(Ticker, selection):
     mo.stop(
         not any(selection.value.values()),
         mo.md("Coche au moins un ticker."),
     )
-    df: pl.DataFrame = (
-        Iter(selection.value)
-        .filter(selection.value.get)
-        .map(Ticker.from_name)
-        .map(
-            lambda t: pl.scan_parquet(t.clean).with_columns(
-                pl.lit(t.name).alias("ticker_name")
+    BASE_COLS = ("date", "close", "ticker_name", "log_return")
+
+    def long_short(c: pl.Expr) -> pl.Expr:
+        return pl.when(c.gt(0)).then(pl.lit(1)).otherwise(pl.lit(-1))
+
+    def long_only(c: pl.Expr) -> pl.Expr:
+        return c.gt(0).cast(pl.UInt8)
+
+    def get_data():
+        return (
+            Iter(selection.value)
+            .filter(selection.value.get)
+            .map(Ticker.from_name)
+            .map(
+                lambda t: pl.scan_parquet(t.clean).with_columns(
+                    pl.lit(t.name).alias("ticker_name")
+                )
             )
+            .collect(pl.concat)
+            .with_columns(
+                pl.col("close")
+                .log()
+                .diff()
+                .over("ticker_name")
+                .alias("log_return")
+            )
+            .select(BASE_COLS)
         )
-        .collect(pl.concat)
-        .with_columns(
-            pl.col("close")
-            .log()
-            .diff()
-            .over("ticker_name")
-            .alias("log_return")
-        )
+
+    df: pl.DataFrame = (
+        get_data()
         .drop_nulls()
         .with_columns(
             pl.col("log_return")
-            .rolling_sum(125)
-            .over("ticker_name")
-            .alias("roc"),
-            pl.col("log_return").cum_sum().over("ticker_name").alias("equity"),
+            .rolling_sum(16)
+            .pipe(long_short)
+            .shift(1)
+            .mul("log_return")
+            .alias("log_return"),
+            pl.col("ticker_name").add("_strat")
+        )
+        
+        .sort("date")
+        .pipe(lambda df: pl.concat([get_data(), df]))
+        .with_columns(
             pl.col("log_return")
-            .rolling_std(20)
+            .cum_sum()
             .over("ticker_name")
-            .mul(16)
-            .alias("std"),
+            .alias("equity")
         )
         .collect()
     )
-    std_means = (
-        df.group_by("ticker_name")
-        .agg(pl.col("std").mean().round(2))
-        .sort("std")
-    )
     df
-    return df, std_means
+    return (df,)
 
 
 @app.cell(hide_code=True)
+def _(df: pl.DataFrame):
+    px.line(
+        df,
+        x="date",
+        y="equity",
+        color="ticker_name",
+        template="plotly_dark",
+        title="All tickers",
+    )
+    return
+
+
+@app.cell
 def _(df: pl.DataFrame):
     px.line(
         df,
