@@ -134,7 +134,7 @@ def _(SPY):
         .with_columns(
             normalize(pl.col("signal")).cum_sum().alias("strat"),
             normalize(pl.col("signal_mr")).cum_sum().alias("strat_mr"),
-            pl.col("log_return").cum_sum().alias("benchmark")
+            pl.col("log_return").cum_sum().alias("benchmark"),
         )
         .collect()
     )
