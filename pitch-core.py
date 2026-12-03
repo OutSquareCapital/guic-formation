@@ -12,13 +12,14 @@ with app.setup:
     import plotly.express as px
     import polars as pl
     import yfinance as yf
-    from pyochain import Seq, Iter
+    from pyochain import Iter, Seq
     from pyochain.abc import PyoIterator
 
 
-@app.cell(hide_code=True)
+@app.cell
 def _():
     PARQUET = ".parquet"
+    RAW = Path("raw_data")
     CLEAN = Path("clean_data")
 
     @dataclass(slots=True)
@@ -29,7 +30,7 @@ def _():
 
         @classmethod
         def from_name(cls, name: str) -> Self:
-            raw = Path(f"{name}_raw").with_suffix(PARQUET)
+            raw = RAW.joinpath(f"{name}_raw").with_suffix(PARQUET)
             clean = CLEAN.joinpath(name).with_suffix(PARQUET)
             return cls(name, raw, clean)
 
@@ -80,7 +81,6 @@ def _(button, selection, tickers):
             gap=1,
         )
     )
-    return
 
 
 @app.cell(hide_code=True)
@@ -94,9 +94,7 @@ def _(Ticker, button, get_all_names, tickers):
         )
 
     selection = mo.ui.dictionary(
-        get_all_names()
-        .map(lambda n: (n, mo.ui.checkbox(label=n)))
-        .collect(dict)
+        get_all_names().map(lambda n: (n, mo.ui.checkbox(label=n))).collect(dict)
     )
     return (selection,)
 
@@ -110,7 +108,7 @@ def _(Ticker, selection):
     BASE_COLS = ("date", "close", "ticker_name", "log_return")
 
     def long_short(c: pl.Expr) -> pl.Expr:
-        return pl.when(c.gt(0)).then(pl.lit(1)).otherwise(pl.lit(-1))
+        return c.gt(0).cast(pl.Int8).mul(2).sub(1)
 
     def long_only(c: pl.Expr) -> pl.Expr:
         return c.gt(0).cast(pl.UInt8)
@@ -127,53 +125,58 @@ def _(Ticker, selection):
             )
             .collect(pl.concat)
             .with_columns(
-                pl.col("close")
-                .log()
-                .diff()
-                .over("ticker_name")
-                .alias("log_return")
+                pl.col("close").log().diff().over("ticker_name").alias("log_return")
             )
             .select(BASE_COLS)
         )
 
+    def _log_equity_dd(expr: pl.Expr):
+        return expr.sub(expr.cum_max()).exp().sub(1)
+
+    WINDOWS = Seq((4, 8, 16, 32, 64, 128, 256))
     df: pl.DataFrame = (
         get_data()
         .drop_nulls()
         .with_columns(
-            pl.col("log_return")
-            .rolling_sum(16)
-            .pipe(long_short)
+            WINDOWS.iter()
+            .map(lambda w: pl.col("log_return").rolling_sum(w).pipe(long_short))
+            .reduce(pl.Expr.add)
+            .truediv(WINDOWS.len())
             .shift(1)
+            .mul(2)
             .mul("log_return")
+            .over("ticker_name")
             .alias("log_return"),
-            pl.col("ticker_name").add("_strat")
+            pl.col("ticker_name").add("_strat"),
         )
-        
         .sort("date")
         .pipe(lambda df: pl.concat([get_data(), df]))
         .with_columns(
+            pl.col("log_return").cum_sum().over("ticker_name").alias("equity"),
+            pl.col("log_return").rolling_sum(252).over("ticker_name").alias("roc"),
+        )
+        .with_columns(
+            pl.col("equity").pipe(_log_equity_dd).over("ticker_name").alias("dd"),
             pl.col("log_return")
-            .cum_sum()
+            .exp()
+            .cum_prod()
+            .mul(100)
+            .sub(1)
             .over("ticker_name")
-            .alias("equity")
+            .alias("pct_equity"),
         )
         .collect()
     )
-    df
+
+    df.group_by("ticker_name").agg(
+        pl.col("log_return")
+        .mean()
+        .truediv(pl.col("log_return").std())
+        .mul(16)
+        .round(2)
+        .alias("rar"),
+    ).sort("rar", descending=True)
     return (df,)
-
-
-@app.cell(hide_code=True)
-def _(df: pl.DataFrame):
-    px.line(
-        df,
-        x="date",
-        y="equity",
-        color="ticker_name",
-        template="plotly_dark",
-        title="All tickers",
-    )
-    return
 
 
 @app.cell
@@ -186,7 +189,19 @@ def _(df: pl.DataFrame):
         template="plotly_dark",
         title="All tickers",
     )
-    return
+
+
+@app.cell
+def _(df: pl.DataFrame):
+    px.line(
+        df,
+        x="date",
+        y="pct_equity",
+        color="ticker_name",
+        template="plotly_dark",
+        title="All tickers",
+        log_y=True,
+    )
 
 
 @app.cell(hide_code=True)
@@ -194,20 +209,6 @@ def _():
     mo.md(r"""
 
     """)
-    return
-
-
-@app.cell(hide_code=True)
-def _(std_means):
-    px.bar(
-        std_means,
-        x="ticker_name",
-        y="std",
-        color="ticker_name",
-        template="plotly_dark",
-        title="All tickers",
-    )
-    return
 
 
 @app.cell(hide_code=True)
@@ -220,7 +221,18 @@ def _(df: pl.DataFrame):
         template="plotly_dark",
         title="All tickers",
     )
-    return
+
+
+@app.cell
+def _(df: pl.DataFrame):
+    px.line(
+        df,
+        x="date",
+        y="dd",
+        color="ticker_name",
+        template="plotly_dark",
+        title="All tickers",
+    )
 
 
 if __name__ == "__main__":
