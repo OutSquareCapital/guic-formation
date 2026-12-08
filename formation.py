@@ -212,7 +212,8 @@ def _(SPY, Ticker, pl, ticker):
 
     def run_clean_up(ticker: Ticker) -> None:
         return (
-            pl.scan_parquet(ticker.raw)
+            pl
+            .scan_parquet(ticker.raw)
             .select(rename_all(ticker.name))
             .sink_parquet(ticker.clean)
         )
@@ -222,7 +223,8 @@ def _(SPY, Ticker, pl, ticker):
         suffix = f"', '{ticker}')"
         return (
             pl.col("Date").cast(pl.Date).name.to_lowercase(),
-            pl.all()
+            pl
+            .all()
             .exclude("Date")
             .name.replace(suffix, "", literal=True)
             .name.replace(prefix, "", literal=True)
@@ -346,14 +348,10 @@ def _():
 
 @app.cell
 def _(SPY, pl):
-    def vol_target_from_close(
-        lf: pl.LazyFrame, target: float = 0.15
-    ) -> pl.LazyFrame:
+    def vol_target_from_close(lf: pl.LazyFrame, target: float = 0.15) -> pl.LazyFrame:
         log_return = pl.col("close").log().diff().alias("log_return")
         std = (
-            log_return.rolling_std(window_size=20, min_samples=20)
-            .mul(16)
-            .alias("std")
+            log_return.rolling_std(window_size=20, min_samples=20).mul(16).alias("std")
         )
         vol_target = pl.lit(target).truediv(std).alias("vol_target")
         return lf.with_columns(log_return, std, vol_target)
@@ -392,7 +390,8 @@ def _():
 def _(SPY, pl, vol_target_from_close):
     def vol_target_returns(lf: pl.LazyFrame) -> pl.LazyFrame:
         vol_target_returns = (
-            pl.col("log_return")
+            pl
+            .col("log_return")
             .exp()
             .sub(1)  # Reconvert log return to pct return
             .mul(pl.col("vol_target").shift(1))
@@ -403,7 +402,8 @@ def _(SPY, pl, vol_target_from_close):
         return lf.with_columns(vol_target_returns).drop_nulls()
 
     (
-        pl.scan_parquet(SPY.clean)
+        pl
+        .scan_parquet(SPY.clean)
         .pipe(vol_target_from_close)
         .pipe(vol_target_returns)
         .head(5)
@@ -477,12 +477,8 @@ def _(SPY, pl, vol_target_from_close, vol_target_returns):
             ),
             log_return.rolling_skew(window_size=window).alias("bench_skew"),
             strat_returns.rolling_skew(window_size=window).alias("strat_skew"),
-            log_return.rolling_kurtosis(window_size=window).alias(
-                "bench_kurtosis"
-            ),
-            strat_returns.rolling_kurtosis(window_size=window).alias(
-                "strat_kurtosis"
-            ),
+            log_return.rolling_kurtosis(window_size=window).alias("bench_kurtosis"),
+            strat_returns.rolling_kurtosis(window_size=window).alias("strat_kurtosis"),
         )
 
     def _log_equity_dd(expr: pl.Expr):
@@ -494,7 +490,8 @@ def _(SPY, pl, vol_target_from_close, vol_target_returns):
         )
 
     df2 = (
-        pl.scan_parquet(SPY.clean)
+        pl
+        .scan_parquet(SPY.clean)
         .pipe(vol_target_from_close)
         .pipe(vol_target_returns)
         .pipe(get_stats)
@@ -517,9 +514,7 @@ def _(STATS_COLS, df2, px):
 
 @app.cell
 def _(df2, px):
-    px.histogram(
-        df2.select("strat_returns", "bench_returns"), template="plotly_dark"
-    )
+    px.histogram(df2.select("strat_returns", "bench_returns"), template="plotly_dark")
     return
 
 

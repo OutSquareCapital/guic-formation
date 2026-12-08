@@ -1,20 +1,19 @@
 import marimo
 
 __generated_with = "0.25.2"
-app = marimo.App(width="full")
+app = marimo.App(width="full", layout_file="layouts/pitch-core.slides.json")
 
 with app.setup:
     from dataclasses import dataclass
-    from collections.abc import Sequence
+    from enum import StrEnum, auto
     from pathlib import Path
     from typing import Self
-    from enum import StrEnum, auto
-    import os
+
     import marimo as mo
     import plotly.express as px
     import polars as pl
     import yfinance as yf
-    from pyochain import Iter, Seq, Dict
+    from pyochain import Iter, Seq
     from pyochain.abc import PyoIterator, PyoSequence
 
 
@@ -59,37 +58,33 @@ def _():
         # TODO: correctly handle volume updates. Would add a lot of complexity
         def update(self) -> None:
             old = self.scan()
-            anchor = (
-                old.select(Cols.Date.col().top_k(2).min()).collect().item()
-            )
+            anchor = old.select(Cols.Date.col().top_k(2).min()).collect().item()
             on_anchor = Cols.Date.col().eq(anchor)
             new = (
-                pl.from_pandas(
-                    yf.download(self.name, start=anchor), include_index=True
-                )
+                pl
+                .from_pandas(yf.download(self.name, start=anchor), include_index=True)
                 .lazy()
                 .pipe(self.normalize)
             )
             ratio = (
-                new.filter(on_anchor)
+                new
+                .filter(on_anchor)
                 .select(Cols.Close.col().alias("ratio"))
                 .join(old.filter(on_anchor).select(Cols.Close), how="cross")
                 .select(pl.col("ratio").truediv(Cols.Close.col()))
             )
             (
-                pl.concat(
-                    [
-                        old.filter(Cols.Date.col().lt(anchor))
-                        .join(ratio, how="cross")
-                        .with_columns(
-                            pl.selectors.float()
-                            .exclude("ratio")
-                            .mul(pl.col("ratio"))
-                        )
-                        .drop("ratio"),
-                        new,
-                    ]
-                )
+                pl
+                .concat([
+                    old
+                    .filter(Cols.Date.col().lt(anchor))
+                    .join(ratio, how="cross")
+                    .with_columns(
+                        pl.selectors.float().exclude("ratio").mul(pl.col("ratio"))
+                    )
+                    .drop("ratio"),
+                    new,
+                ])
                 .collect()
                 .write_parquet(self.clean)
             )
@@ -101,22 +96,22 @@ def _():
             prefix = "('"
             suffix = f"', '{self.name}')"
             return (
-                lf.select(
+                lf
+                .select(
                     pl.col("Date").name.to_lowercase(),
-                    pl.all()
+                    pl
+                    .all()
                     .exclude("Date")
                     .name.replace(suffix, "", literal=True)
                     .name.replace(prefix, "", literal=True)
                     .name.to_lowercase(),
                 )
                 .with_columns(pl.lit(self.name).alias(Cols.Ticker))
-                .cast(
-                    {
-                        Cols.Date: pl.Date,
-                        pl.selectors.float(): pl.Float32,
-                        "volume": pl.UInt64(),
-                    }
-                )
+                .cast({
+                    Cols.Date: pl.Date,
+                    pl.selectors.float(): pl.Float32,
+                    "volume": pl.UInt64(),
+                })
             )
 
     def get_all_names(folder: Path = CLEAN) -> PyoIterator[str]:
@@ -160,23 +155,21 @@ def _(Cols, get_all_names, get_slots):
     slots = mo.ui.array(
         Iter(get_slots().iter_rows())
         .map_star(
-            lambda t, w: mo.ui.dictionary(
-                {
-                    Cols.Ticker: mo.ui.dropdown(
-                        options=get_all_names().collect(list),
-                        value=t,
-                        searchable=True,
-                    ),
-                    "weight": mo.ui.slider(
-                        start=0,
-                        stop=100,
-                        step=1,
-                        value=w,
-                        show_value=True,
-                        include_input=True,
-                    ),
-                }
-            )
+            lambda t, w: mo.ui.dictionary({
+                Cols.Ticker: mo.ui.dropdown(
+                    options=get_all_names().collect(list),
+                    value=t,
+                    searchable=True,
+                ),
+                "weight": mo.ui.slider(
+                    start=0,
+                    stop=100,
+                    step=1,
+                    value=w,
+                    show_value=True,
+                    include_input=True,
+                ),
+            })
         )
         .collect(Seq)
     )
@@ -188,9 +181,7 @@ def _(Cols, set_portfolios, set_slots, slots):
     current = pl.DataFrame(
         slots.value, schema={Cols.Ticker: pl.String, "weight": pl.Float64}
     )
-    filled = current.filter(
-        Cols.Ticker.col().is_not_null(), pl.col("weight").gt(0)
-    )
+    filled = current.filter(Cols.Ticker.col().is_not_null(), pl.col("weight").gt(0))
     total = filled.select(pl.col("weight").sum()).item()
     name = (
         Iter(filled.iter_rows())
@@ -208,9 +199,7 @@ def _(Cols, set_portfolios, set_slots, slots):
                 label="✕",
                 kind="danger",
                 on_click=lambda _: set_slots(
-                    current.with_row_index()
-                    .filter(pl.col("index").ne(i))
-                    .drop("index")
+                    current.with_row_index().filter(pl.col("index").ne(i)).drop("index")
                 ),
             )
         )
@@ -221,9 +210,10 @@ def _(Cols, set_portfolios, set_slots, slots):
         kind="success",
         disabled=total != 100,
         on_click=lambda _: set_portfolios(
-            lambda df: pl.concat(
-                [df, filled.select(pl.lit(name).alias("portfolio"), pl.all())]
-            )
+            lambda df: pl.concat([
+                df,
+                filled.select(pl.lit(name).alias("portfolio"), pl.all()),
+            ])
         ),
     )
     return add_button, name, new_slot, remove_slots, total
@@ -242,7 +232,8 @@ def _(get_portfolios):
 @app.cell
 def _(portfolio_names, set_portfolios):
     remove_portfolios = (
-        portfolio_names.iter()
+        portfolio_names
+        .iter()
         .map(
             lambda n: mo.ui.button(
                 label="✕",
@@ -277,9 +268,7 @@ def _(
         mo.vstack(
             [
                 mo.md("## Market data"),
-                mo.hstack(
-                    [tickers, button, refresh], widths=[4, 1, 1], align="end"
-                ),
+                mo.hstack([tickers, button, refresh], widths=[4, 1, 1], align="end"),
                 mo.md("## Add portfolio"),
                 mo.vstack(
                     Iter(slots.elements)
@@ -296,11 +285,7 @@ def _(
                 new_slot,
                 mo.hstack(
                     [
-                        mo.md(
-                            Iter((name, f"Total: {total:g} %"))
-                            .filter()
-                            .join(" · ")
-                        ),
+                        mo.md(Iter((name, f"Total: {total:g} %")).filter().join(" · ")),
                         add_button,
                     ],
                     justify="start",
@@ -321,7 +306,6 @@ def _(
             gap=1,
         )
     )
-    return
 
 
 @app.cell(hide_code=True)
@@ -333,7 +317,6 @@ def _(Ticker, button, tickers):
             .map(Ticker.download)
             .for_each(lambda t: t.cleaned().sink_parquet(t.clean))
         )
-    return
 
 
 @app.cell
@@ -350,10 +333,9 @@ def _(Cols, Ticker, get_all_names, get_portfolios, refresh):
         windows: PyoSequence[int] = WINDOWS,
     ) -> PyoSequence[pl.Expr]:
         return Seq(
-            windows.iter()
-            .map(
-                lambda w: Cols.LogReturn.col().rolling_sum(w).pipe(long_short)
-            )
+            windows
+            .iter()
+            .map(lambda w: Cols.LogReturn.col().rolling_sum(w).pipe(long_short))
             .reduce(pl.Expr.add)
             .truediv(windows.len())
             .shift(1)
@@ -380,18 +362,15 @@ def _(Cols, Ticker, get_all_names, get_portfolios, refresh):
             .map(Ticker.scan)
             .collect(pl.concat)
             .with_columns(
-                Cols.Close.col()
-                .log()
-                .diff()
-                .over(Cols.Ticker)
-                .alias(Cols.LogReturn)
+                Cols.Close.col().log().diff().over(Cols.Ticker).alias(Cols.LogReturn)
             )
             .select(*Cols)
             .drop_nulls()
             .join(get_portfolios().lazy(), on=Cols.Ticker)
             .group_by(Cols.Date, "portfolio")
             .agg(
-                pl.col("weight")
+                pl
+                .col("weight")
                 .mul(Cols.LogReturn.col().exp())
                 .sum()
                 .truediv(pl.col("weight").sum())
@@ -405,32 +384,20 @@ def _(Cols, Ticker, get_all_names, get_portfolios, refresh):
                 pl.col("portfolio").alias(Cols.Ticker),
                 Cols.LogReturn,
             )
-            .filter(
-                Cols.Date.col().ge(
-                    Cols.Date.col().min().over(Cols.Ticker).max()
-                )
-            )
+            .filter(Cols.Date.col().ge(Cols.Date.col().min().over(Cols.Ticker).max()))
             .with_columns(
-                Cols.LogReturn.col()
-                .cum_sum()
-                .over(Cols.Ticker)
-                .alias("equity"),
-                Cols.LogReturn.col()
+                Cols.LogReturn.col().cum_sum().over(Cols.Ticker).alias("equity"),
+                Cols.LogReturn
+                .col()
                 .exp()
                 .cum_prod()
                 .mul(100)
                 .over(Cols.Ticker)
                 .alias("pct_equity"),
-                Cols.LogReturn.col()
-                .rolling_sum(252)
-                .over(Cols.Ticker)
-                .alias("roc"),
+                Cols.LogReturn.col().rolling_sum(252).over(Cols.Ticker).alias("roc"),
             )
             .with_columns(
-                pl.col("equity")
-                .pipe(_log_equity_dd)
-                .over(Cols.Ticker)
-                .alias("dd"),
+                pl.col("equity").pipe(_log_equity_dd).over(Cols.Ticker).alias("dd"),
             )
         )
 
@@ -440,10 +407,12 @@ def _(Cols, Ticker, get_all_names, get_portfolios, refresh):
     df: pl.DataFrame = portfolios().collect()
 
     grouped = (
-        df.lazy()
+        df
+        .lazy()
         .group_by(Cols.Ticker)
         .agg(
-            Cols.LogReturn.col()
+            Cols.LogReturn
+            .col()
             .mean()
             .truediv(Cols.LogReturn.col().std())
             .mul(16)
@@ -466,7 +435,6 @@ def _(Cols, TEMPLATE, grouped):
         title="Risk adjusted returns",
         template=TEMPLATE,
     )
-    return
 
 
 @app.cell
@@ -479,7 +447,6 @@ def _(Cols, TEMPLATE, df: pl.DataFrame):
         template=TEMPLATE,
         title="Log equity",
     )
-    return
 
 
 @app.cell
@@ -493,7 +460,6 @@ def _(Cols, TEMPLATE, df: pl.DataFrame):
         title="Returns by percentage",
         log_y=True,
     )
-    return
 
 
 @app.cell(hide_code=True)
@@ -501,7 +467,6 @@ def _():
     mo.md(r"""
 
     """)
-    return
 
 
 @app.cell(hide_code=True)
@@ -514,7 +479,6 @@ def _(Cols, TEMPLATE, df: pl.DataFrame):
         template=TEMPLATE,
         title="Rolling returns",
     )
-    return
 
 
 @app.cell
@@ -527,7 +491,6 @@ def _(Cols, TEMPLATE, df: pl.DataFrame):
         template=TEMPLATE,
         title="Drawdowns",
     )
-    return
 
 
 if __name__ == "__main__":

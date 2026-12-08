@@ -62,7 +62,8 @@ def _(PyoIterable, ticker):
         suffix = f"', '{ticker}')"
         return (
             pl.col("Date").cast(pl.Date).name.to_lowercase(),
-            pl.all()
+            pl
+            .all()
             .exclude("Date")
             .name.replace(suffix, "", literal=True)
             .name.replace(prefix, "", literal=True)
@@ -82,18 +83,15 @@ def _(PyoIterable, ticker):
 
     def clean_data(lf: pl.LazyFrame, tickers: PyoIterable[Ticker]) -> None:
 
-        CLEAN_SCHEMA = pl.Schema(
-            {
-                Cols.Date: pl.Date,
-                Cols.Ticker: tickers.iter()
-                .map(lambda t: t.name)
-                .collect(pl.Enum),
-                Cols.Volume: pl.UInt32,
-            }
-        )
+        CLEAN_SCHEMA = pl.Schema({
+            Cols.Date: pl.Date,
+            Cols.Ticker: tickers.iter().map(lambda t: t.name).collect(pl.Enum),
+            Cols.Volume: pl.UInt32,
+        })
         indexes = (Cols.Date, Cols.Ticker)
         return (
-            lf.rename({Cols.Date.name: Cols.Date})
+            lf
+            .rename({Cols.Date.name: Cols.Date})
             .unpivot(
                 on=pl.selectors.exclude(Cols.Date),
                 index=Cols.Date,
@@ -101,7 +99,8 @@ def _(PyoIterable, ticker):
                 value_name="value",
             )
             .with_columns(
-                pl.col("field_ticker")
+                pl
+                .col("field_ticker")
                 .str.strip_prefix("('")
                 .str.split_exact("', '", 1)
                 .struct.rename_fields(("field", Cols.Ticker))
@@ -113,7 +112,8 @@ def _(PyoIterable, ticker):
             )
             .pivot(
                 on="field",
-                on_columns=Cols.iter()
+                on_columns=Cols
+                .iter()
                 .filter(lambda c: c not in indexes)
                 .collect(tuple),
                 index=indexes,
@@ -165,21 +165,17 @@ def _():
 
 @app.cell
 def _(CLEAN_DATA, Cols, TREND_LOOKBACKS, VOL_LOOKBACKS, VOL_TRESHOLD):
-    def active_strats(
-        lf: pl.LazyFrame, short_vol: bool = False
-    ) -> pl.LazyFrame:
+    def active_strats(lf: pl.LazyFrame, short_vol: bool = False) -> pl.LazyFrame:
         spy_weigth = pl.col("SPY").mul(0.6)
         bench = pl.col("benchmark")
         strat = pl.col("strat")
         strat_leveraged = pl.col("strat_leveraged")
         return (
-            lf.select(
+            lf
+            .select(
                 Cols.Date,
                 Cols.Ticker,
-                Cols.Close.pl()
-                .pct_change()
-                .over(Cols.Ticker)
-                .alias("pct_return"),
+                Cols.Close.pl().pct_change().over(Cols.Ticker).alias("pct_return"),
             )
             .collect()
             .pivot(
@@ -191,31 +187,24 @@ def _(CLEAN_DATA, Cols, TREND_LOOKBACKS, VOL_LOOKBACKS, VOL_TRESHOLD):
             .lazy()
             .with_columns(
                 _vol_signal("SPY", short_vol).alias("long_vol_strat"),
-                pl.col("DBC")
-                .shift(-1)
-                .mul(_trend_signal("DBC"))
-                .alias("trend_strat"),
+                pl.col("DBC").shift(-1).mul(_trend_signal("DBC")).alias("trend_strat"),
             )
             .drop_nulls()
             .select(
                 Cols.Date,
-                spy_weigth.add(pl.col("TLT").mul(0.4))
-                .add(1)
-                .log()
-                .alias("benchmark"),
+                spy_weigth.add(pl.col("TLT").mul(0.4)).add(1).log().alias("benchmark"),
                 _add_satellites("SPY", 0.6).alias("strat"),
                 _add_satellites("SPXL", 0.3).alias("strat_leveraged"),
             )
             .with_columns(
                 _adjusted_perf(bench).alias("benchmark_adj_perf"),
                 _adjusted_perf(strat).alias("strat_adj_perf"),
-                _adjusted_perf(strat_leveraged).alias(
-                    "strat_leveraged_adj_perf"
-                ),
+                _adjusted_perf(strat_leveraged).alias("strat_leveraged_adj_perf"),
                 bench.cum_sum().alias("benchmark_equity"),
                 strat.cum_sum().alias("strat_equity"),
                 strat_leveraged.cum_sum().alias("strat_leveraged_equity"),
-                strat_leveraged.sub(bench)
+                strat_leveraged
+                .sub(bench)
                 .cum_sum()
                 .alias("strat_leveraged_minus_benchmark"),
                 strat.sub(bench).cum_sum().alias("strat_minus_benchmark"),
@@ -229,7 +218,8 @@ def _(CLEAN_DATA, Cols, TREND_LOOKBACKS, VOL_LOOKBACKS, VOL_TRESHOLD):
         )
         assert weight + 4 * satellite_weight == 1
         return (
-            pl.col(core)
+            pl
+            .col(core)
             .mul(weight)
             .add(pl.col("GLD").mul(satellite_weight))
             .add(pl.col("TLT").mul(satellite_weight))
@@ -245,24 +235,23 @@ def _(CLEAN_DATA, Cols, TREND_LOOKBACKS, VOL_LOOKBACKS, VOL_TRESHOLD):
     def _vol_signal(ticker: str, short_vol: bool) -> pl.Expr:
         def _vol_ranked(n: int) -> pl.Expr:
             vol_expr = (
-                pl.col(ticker)
+                pl
+                .col(ticker)
                 .rolling_std(n)
                 .rolling_rank(252)
                 .truediv(252)
                 .alias(f"vol_{n}")
             )
             return (
-                vol_expr.gt(VOL_TRESHOLD)
-                .and_(
-                    vol_expr.gt(vol_expr.rolling_mean(20)).alias(
-                        f"vol_{n}_gt_mean"
-                    )
-                )
+                vol_expr
+                .gt(VOL_TRESHOLD)
+                .and_(vol_expr.gt(vol_expr.rolling_mean(20)).alias(f"vol_{n}_gt_mean"))
                 .alias(f"vol_{n}_mean")
             )
 
         signal = (
-            VOL_LOOKBACKS.iter()
+            VOL_LOOKBACKS
+            .iter()
             .map(_vol_ranked)
             .reduce(pl.Expr.add)
             .truediv(VOL_LOOKBACKS.len())
@@ -277,14 +266,16 @@ def _(CLEAN_DATA, Cols, TREND_LOOKBACKS, VOL_LOOKBACKS, VOL_TRESHOLD):
     def _trend_signal(ticker: str) -> pl.Expr:
         def _trend_ratio(st: int, lt: int) -> pl.Expr:
             return (
-                pl.col(ticker)
+                pl
+                .col(ticker)
                 .rolling_mean(st)
                 .gt(pl.col(ticker).rolling_mean(lt))
                 .alias(f"trend_{st}_{lt}")
             )
 
         return (
-            TREND_LOOKBACKS.iter()
+            TREND_LOOKBACKS
+            .iter()
             .map_star(_trend_ratio)
             .reduce(pl.Expr.add)
             .truediv(TREND_LOOKBACKS.len())

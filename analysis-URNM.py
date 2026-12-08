@@ -36,7 +36,8 @@ def _():
 
     def run_clean_up(ticker: Ticker) -> None:
         return (
-            pl.scan_parquet(ticker.raw)
+            pl
+            .scan_parquet(ticker.raw)
             .select(rename_all(ticker.name))
             .sink_parquet(ticker.clean)
         )
@@ -46,7 +47,8 @@ def _():
         suffix = f"', '{ticker_name}')"
         return (
             pl.col("Date").cast(pl.Date).name.to_lowercase(),
-            pl.all()
+            pl
+            .all()
             .exclude("Date")
             .name.replace(suffix, "", literal=True)
             .name.replace(prefix, "", literal=True)
@@ -93,7 +95,8 @@ def _(SPY):
     def mean_reversion(window: int, bound: int) -> pl.Expr:
         expr = pl.col("log_return").rolling_sum(window)
         return (
-            expr.sub(expr.rolling_mean(252, min_samples=252))
+            expr
+            .sub(expr.rolling_mean(252, min_samples=252))
             .truediv(expr.rolling_std(252, min_samples=252))
             .mul(-1)
             .clip(-bound, bound)
@@ -104,24 +107,28 @@ def _(SPY):
 
     X = Seq([32, 64, 128, 256])
     LENGTHS = (
-        X.iter()
+        X
+        .iter()
         .map(lambda window: signal(window).alias(f"signal_{window}"))
         .reduce(lambda col1, col2: col1.add(col2))
         .truediv(X.len())
     )
     Y = Seq([4, 8, 16, 32])
     LENGTHS_MR = (
-        Y.iter()
+        Y
+        .iter()
         .map(lambda window: mean_reversion(window, 1).alias(f"signal_mr{window}"))
         .reduce(lambda col1, col2: col1.add(col2))
         .truediv(Y.len())
     )
     COLS = Seq("benchmark", "strat", "strat_mr", "composite_equity")
     df10 = (
-        pl.scan_parquet(SPY.clean)
+        pl
+        .scan_parquet(SPY.clean)
         .with_columns(pl.col("close").log().diff().alias("log_return"))
         .with_columns(
-            pl.col("log_return")
+            pl
+            .col("log_return")
             .rolling_std(window_size=20, min_samples=20)
             .mul(16)
             .alias("std"),
