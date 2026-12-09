@@ -1,9 +1,9 @@
 import marimo
 
-__generated_with = "0.25.2"
+__generated_with = "0.26.1"
 app = marimo.App(width="full", layout_file="layouts/pitch-core.slides.json")
 
-with app.setup:
+with app.setup(hide_code=True):
     from dataclasses import dataclass
     from enum import StrEnum, auto
     from pathlib import Path
@@ -17,7 +17,7 @@ with app.setup:
     from pyochain.abc import PyoIterator, PyoSequence
 
 
-@app.cell
+@app.cell(hide_code=True)
 def _():
     PARQUET = ".parquet"
     DATA = Path("data")
@@ -58,10 +58,14 @@ def _():
         # TODO: correctly handle volume updates. Would add a lot of complexity
         def update(self) -> None:
             old = self.scan()
-            anchor = old.select(Cols.Date.col().top_k(2).min()).collect().item()
+            anchor = (
+                old.select(Cols.Date.col().top_k(2).min()).collect().item()
+            )
             on_anchor = Cols.Date.col().eq(anchor)
             new = (
-                pl.from_pandas(yf.download(self.name, start=anchor), include_index=True)
+                pl.from_pandas(
+                    yf.download(self.name, start=anchor), include_index=True
+                )
                 .lazy()
                 .pipe(self.normalize)
             )
@@ -77,7 +81,9 @@ def _():
                         old.filter(Cols.Date.col().lt(anchor))
                         .join(ratio, how="cross")
                         .with_columns(
-                            pl.selectors.float().exclude("ratio").mul(pl.col("ratio"))
+                            pl.selectors.float()
+                            .exclude("ratio")
+                            .mul(pl.col("ratio"))
                         )
                         .drop("ratio"),
                         new,
@@ -119,7 +125,7 @@ def _():
     return Cols, TEMPLATE, Ticker, get_all_names
 
 
-@app.cell
+@app.cell(hide_code=True)
 def _(Cols):
     tickers = mo.ui.text(label="Add tickers", full_width=True)
 
@@ -149,6 +155,11 @@ def _(Cols):
 
 
 @app.cell
+def _():
+    return
+
+
+@app.cell(hide_code=True)
 def _(Cols, get_all_names, get_slots):
     slots = mo.ui.array(
         Iter(get_slots().iter_rows())
@@ -187,7 +198,6 @@ def _():
     2. Target return is then replicated using a market-linked instrument (requires cash through a margin requirement)
     3. Invest the remaining funds in an alpha-seeking source (the alpha exposure generates the excess returns)
     """)
-    return
 
 
 @app.cell(hide_code=True)
@@ -196,7 +206,6 @@ def _():
     #Therefore, What is Returned Stacked ETFs?
     Returned Stacked ETFs is an asset management company with 1.41 billion USD under management... their core idea can be summarized as capital efficiency. Their ETFs "stack" various assets, such as bonds, managed futures, yield, on top of core stock and bond exposure. Return Stacked ports alpha onto beta (allowing excess returns (alpha) without having to forego beta). Extra exposure is derived from leverage.
     """)
-    return
 
 
 @app.cell(hide_code=True)
@@ -208,7 +217,6 @@ def _():
 
     Summarized, the main benefits are: diversifcation without dilution, capital efficiency (leverage benefits without the direct individual exposure), reduced tracking error and crisis risk offset (e.g., holding an ETF with both stocks and bonds is beneficial during various crises)
     """)
-    return
 
 
 @app.cell(hide_code=True)
@@ -224,6 +232,10 @@ def _():
 
     *The overall result is a higher Sharpe ratio, which means extra return for us despite doing almost nothing*.
     """)
+
+
+@app.cell
+def _():
     return
 
 
@@ -242,7 +254,6 @@ def _():
 
     *Managed futures: traded futures contracts, both long and short... trend following.*
     """)
-    return
 
 
 @app.cell(hide_code=True)
@@ -260,7 +271,6 @@ def _():
     | RSBY | 1.01% | N/A (recent) | $168 mill. | 25k | Moderate: commodities, contracts less deep than financial futures |
     | RSSY | 0.99% | +16.28% | $102 mill. | 34.5k | Currency futures (high liquidity) |
     """)
-    return
 
 
 @app.cell(hide_code=True)
@@ -282,15 +292,16 @@ def _():
     ###Results determined from:
     Risk-adjusted returns, log equity, returns by percentage, rolling returns, drawdowns.
     """)
-    return
 
 
-@app.cell
+@app.cell(hide_code=True)
 def _(Cols, set_portfolios, set_slots, slots):
     current = pl.DataFrame(
         slots.value, schema={Cols.Ticker: pl.String, "weight": pl.Float64}
     )
-    filled = current.filter(Cols.Ticker.col().is_not_null(), pl.col("weight").gt(0))
+    filled = current.filter(
+        Cols.Ticker.col().is_not_null(), pl.col("weight").gt(0)
+    )
     total = filled.select(pl.col("weight").sum()).item()
     name = (
         Iter(filled.iter_rows())
@@ -308,7 +319,9 @@ def _(Cols, set_portfolios, set_slots, slots):
                 label="✕",
                 kind="danger",
                 on_click=lambda _: set_slots(
-                    current.with_row_index().filter(pl.col("index").ne(i)).drop("index")
+                    current.with_row_index()
+                    .filter(pl.col("index").ne(i))
+                    .drop("index")
                 ),
             )
         )
@@ -330,7 +343,7 @@ def _(Cols, set_portfolios, set_slots, slots):
     return add_button, name, new_slot, remove_slots, total
 
 
-@app.cell
+@app.cell(hide_code=True)
 def _(get_portfolios):
     portfolio_names = Seq(
         get_portfolios()
@@ -340,7 +353,7 @@ def _(get_portfolios):
     return (portfolio_names,)
 
 
-@app.cell
+@app.cell(hide_code=True)
 def _(portfolio_names, set_portfolios):
     remove_portfolios = (
         portfolio_names.iter()
@@ -378,7 +391,9 @@ def _(
         mo.vstack(
             [
                 mo.md("## Market data"),
-                mo.hstack([tickers, button, refresh], widths=[4, 1, 1], align="end"),
+                mo.hstack(
+                    [tickers, button, refresh], widths=[4, 1, 1], align="end"
+                ),
                 mo.md("## Add portfolio"),
                 mo.vstack(
                     Iter(slots.elements)
@@ -395,7 +410,11 @@ def _(
                 new_slot,
                 mo.hstack(
                     [
-                        mo.md(Iter((name, f"Total: {total:g} %")).filter().join(" · ")),
+                        mo.md(
+                            Iter((name, f"Total: {total:g} %"))
+                            .filter()
+                            .join(" · ")
+                        ),
                         add_button,
                     ],
                     justify="start",
@@ -416,7 +435,6 @@ def _(
             gap=1,
         )
     )
-    return
 
 
 @app.cell(hide_code=True)
@@ -428,10 +446,9 @@ def _(Ticker, button, tickers):
             .map(Ticker.download)
             .for_each(lambda t: t.cleaned().sink_parquet(t.clean))
         )
-    return
 
 
-@app.cell
+@app.cell(hide_code=True)
 def _(Cols, Ticker, get_all_names, get_portfolios, refresh):
     if refresh.value:
         get_all_names().map(Ticker.from_name).for_each(Ticker.update)
@@ -446,7 +463,9 @@ def _(Cols, Ticker, get_all_names, get_portfolios, refresh):
     ) -> PyoSequence[pl.Expr]:
         return Seq(
             windows.iter()
-            .map(lambda w: Cols.LogReturn.col().rolling_sum(w).pipe(long_short))
+            .map(
+                lambda w: Cols.LogReturn.col().rolling_sum(w).pipe(long_short)
+            )
             .reduce(pl.Expr.add)
             .truediv(windows.len())
             .shift(1)
@@ -473,7 +492,11 @@ def _(Cols, Ticker, get_all_names, get_portfolios, refresh):
             .map(Ticker.scan)
             .collect(pl.concat)
             .with_columns(
-                Cols.Close.col().log().diff().over(Cols.Ticker).alias(Cols.LogReturn)
+                Cols.Close.col()
+                .log()
+                .diff()
+                .over(Cols.Ticker)
+                .alias(Cols.LogReturn)
             )
             .select(*Cols)
             .drop_nulls()
@@ -494,19 +517,32 @@ def _(Cols, Ticker, get_all_names, get_portfolios, refresh):
                 pl.col("portfolio").alias(Cols.Ticker),
                 Cols.LogReturn,
             )
-            .filter(Cols.Date.col().ge(Cols.Date.col().min().over(Cols.Ticker).max()))
+            .filter(
+                Cols.Date.col().ge(
+                    Cols.Date.col().min().over(Cols.Ticker).max()
+                )
+            )
             .with_columns(
-                Cols.LogReturn.col().cum_sum().over(Cols.Ticker).alias("equity"),
+                Cols.LogReturn.col()
+                .cum_sum()
+                .over(Cols.Ticker)
+                .alias("equity"),
                 Cols.LogReturn.col()
                 .exp()
                 .cum_prod()
                 .mul(100)
                 .over(Cols.Ticker)
                 .alias("pct_equity"),
-                Cols.LogReturn.col().rolling_sum(252).over(Cols.Ticker).alias("roc"),
+                Cols.LogReturn.col()
+                .rolling_sum(252)
+                .over(Cols.Ticker)
+                .alias("roc"),
             )
             .with_columns(
-                pl.col("equity").pipe(_log_equity_dd).over(Cols.Ticker).alias("dd"),
+                pl.col("equity")
+                .pipe(_log_equity_dd)
+                .over(Cols.Ticker)
+                .alias("dd"),
             )
         )
 
@@ -542,7 +578,6 @@ def _(Cols, TEMPLATE, grouped):
         title="Risk adjusted returns",
         template=TEMPLATE,
     )
-    return
 
 
 @app.cell
@@ -555,7 +590,6 @@ def _(Cols, TEMPLATE, df: pl.DataFrame):
         template=TEMPLATE,
         title="Log equity",
     )
-    return
 
 
 @app.cell
@@ -569,15 +603,13 @@ def _(Cols, TEMPLATE, df: pl.DataFrame):
         title="Returns by percentage",
         log_y=True,
     )
-    return
 
 
 @app.cell(hide_code=True)
 def _():
     mo.md(r"""
- 
+
     """)
-    return
 
 
 @app.cell(hide_code=True)
@@ -590,7 +622,6 @@ def _(Cols, TEMPLATE, df: pl.DataFrame):
         template=TEMPLATE,
         title="Rolling returns",
     )
-    return
 
 
 @app.cell
@@ -603,7 +634,6 @@ def _(Cols, TEMPLATE, df: pl.DataFrame):
         template=TEMPLATE,
         title="Drawdowns",
     )
-    return
 
 
 if __name__ == "__main__":
