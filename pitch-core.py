@@ -61,30 +61,28 @@ def _():
             anchor = old.select(Cols.Date.col().top_k(2).min()).collect().item()
             on_anchor = Cols.Date.col().eq(anchor)
             new = (
-                pl
-                .from_pandas(yf.download(self.name, start=anchor), include_index=True)
+                pl.from_pandas(yf.download(self.name, start=anchor), include_index=True)
                 .lazy()
                 .pipe(self.normalize)
             )
             ratio = (
-                new
-                .filter(on_anchor)
+                new.filter(on_anchor)
                 .select(Cols.Close.col().alias("ratio"))
                 .join(old.filter(on_anchor).select(Cols.Close), how="cross")
                 .select(pl.col("ratio").truediv(Cols.Close.col()))
             )
             (
-                pl
-                .concat([
-                    old
-                    .filter(Cols.Date.col().lt(anchor))
-                    .join(ratio, how="cross")
-                    .with_columns(
-                        pl.selectors.float().exclude("ratio").mul(pl.col("ratio"))
-                    )
-                    .drop("ratio"),
-                    new,
-                ])
+                pl.concat(
+                    [
+                        old.filter(Cols.Date.col().lt(anchor))
+                        .join(ratio, how="cross")
+                        .with_columns(
+                            pl.selectors.float().exclude("ratio").mul(pl.col("ratio"))
+                        )
+                        .drop("ratio"),
+                        new,
+                    ]
+                )
                 .collect()
                 .write_parquet(self.clean)
             )
@@ -96,22 +94,22 @@ def _():
             prefix = "('"
             suffix = f"', '{self.name}')"
             return (
-                lf
-                .select(
+                lf.select(
                     pl.col("Date").name.to_lowercase(),
-                    pl
-                    .all()
+                    pl.all()
                     .exclude("Date")
                     .name.replace(suffix, "", literal=True)
                     .name.replace(prefix, "", literal=True)
                     .name.to_lowercase(),
                 )
                 .with_columns(pl.lit(self.name).alias(Cols.Ticker))
-                .cast({
-                    Cols.Date: pl.Date,
-                    pl.selectors.float(): pl.Float32,
-                    "volume": pl.UInt64(),
-                })
+                .cast(
+                    {
+                        Cols.Date: pl.Date,
+                        pl.selectors.float(): pl.Float32,
+                        "volume": pl.UInt64(),
+                    }
+                )
             )
 
     def get_all_names(folder: Path = CLEAN) -> PyoIterator[str]:
@@ -155,25 +153,136 @@ def _(Cols, get_all_names, get_slots):
     slots = mo.ui.array(
         Iter(get_slots().iter_rows())
         .map_star(
-            lambda t, w: mo.ui.dictionary({
-                Cols.Ticker: mo.ui.dropdown(
-                    options=get_all_names().collect(list),
-                    value=t,
-                    searchable=True,
-                ),
-                "weight": mo.ui.slider(
-                    start=0,
-                    stop=100,
-                    step=1,
-                    value=w,
-                    show_value=True,
-                    include_input=True,
-                ),
-            })
+            lambda t, w: mo.ui.dictionary(
+                {
+                    Cols.Ticker: mo.ui.dropdown(
+                        options=get_all_names().collect(list),
+                        value=t,
+                        searchable=True,
+                    ),
+                    "weight": mo.ui.slider(
+                        start=0,
+                        stop=100,
+                        step=1,
+                        value=w,
+                        show_value=True,
+                        include_input=True,
+                    ),
+                }
+            )
         )
         .collect(Seq)
     )
     return (slots,)
+
+
+@app.cell(hide_code=True)
+def _():
+    mo.md(r"""
+    #What is Return Stacking?
+    "Layering one investment return on top of another, so that each $1 exposed provides more than $1 of market exposure". Also known as Portable Alpha (an investment strategy used to generate returns in excess of a specific market index)
+
+    How this works:
+    1. Choose a target index for beta exposure
+    2. Target return is then replicated using a market-linked instrument (requires cash through a margin requirement)
+    3. Invest the remaining funds in an alpha-seeking source (the alpha exposure generates the excess returns)
+    """)
+    return
+
+
+@app.cell(hide_code=True)
+def _():
+    mo.md(r"""
+    #Therefore, What is Returned Stacked ETFs?
+    Returned Stacked ETFs is an asset management company with 1.41 billion USD under management... their core idea can be summarized as capital efficiency. Their ETFs "stack" various assets, such as bonds, managed futures, yield, on top of core stock and bond exposure. Return Stacked ports alpha onto beta (allowing excess returns (alpha) without having to forego beta). Extra exposure is derived from leverage.
+    """)
+    return
+
+
+@app.cell(hide_code=True)
+def _():
+    mo.md(r"""
+    #Why is this attractive for investors?
+    Holding return stacked ETFs adds a diversifying asset class/alternative return strategy that doesn't require any "selling" or "adjusting the portfolio" to make room for these returns...
+    ###Instead, for every dollar invested, an extra dollar is basically stacked on top for free, and this extra dollar reaps the benefits from the diversification/alternative return strategy.
+
+    Summarized, the main benefits are: diversifcation without dilution, capital efficiency (leverage benefits without the direct individual exposure), reduced tracking error and crisis risk offset (e.g., holding an ETF with both stocks and bonds is beneficial during various crises)
+    """)
+    return
+
+
+@app.cell(hide_code=True)
+def _():
+    mo.md(r"""
+    #Trend and Carry
+    Trend and carry: complementary investing styles.
+
+    Trend following: follows sustained price moves ==> goes long when the market is up, short when the market is down; carry harvests yield/roll differences when prices stay flat (the expected return if the price does not change)/move towards spot.
+
+
+    An investor ideally wants both... captures uncorrelated risk-adjusted returns during a market shock (returns come from different sources): Blending them means at least one of them returns a hit during a market shock.
+
+    *The overall result is a higher Sharpe ratio, which means extra return for us despite doing almost nothing*.
+    """)
+    return
+
+
+@app.cell(hide_code=True)
+def _():
+    mo.md(r"""
+    # Core selection: Return Stacked ETFs
+    1. RSST: US stocks and managed futures, net assets $528.59 million, NAV: $31.89
+    2. RSIT: International stocks and managed futures, net assets: $19.85 million, NAV: $19.85
+    3. RSSB: Global stocks and bonds: $480.27 million, NAV: $480.27 million
+    4. RSBY: Bonds and futures yield, net assets: $44.75 million, NAV: $17.90
+    5. RSSY: US stocks and futures yields: $98.98 million, NAV: $24.29
+
+
+    *Futures yield: a systematic carry strat. traded through futures contracts --> commodities, currencies, bonds, equities... harvest roll yield/carry (economic return of holding an asset - holding cost).*
+
+    *Managed futures: traded futures contracts, both long and short... trend following.*
+    """)
+    return
+
+
+@app.cell(hide_code=True)
+def _():
+    mo.md(r"""
+    #Core selection: Return Stacked ETFs
+
+
+
+    | NAME | Exp. R. | YTD | AuM | Shares | Underlying / Liquidity |
+    |------|---------|-----|-----|--------|------------------------|
+    | RSST | 0.99% | +14.39% | $547 mill. | 152.6k | Treasury notes, euro FX, equity index |
+    | RSIT | 0.98% | +2.42% | N/A | 33.6k | Trend-following futures, MSCI and EAFE futures |
+    | RSSB | 0.39% | +27.92% | $488 mill. | 66.8k | Treasury futures |
+    | RSBY | 1.01% | N/A (recent) | $168 mill. | 25k | Moderate: commodities, contracts less deep than financial futures |
+    | RSSY | 0.99% | +16.28% | $102 mill. | 34.5k | Currency futures (high liquidity) |
+    """)
+    return
+
+
+@app.cell(hide_code=True)
+def _():
+    return
+
+
+@app.cell(hide_code=True)
+def _():
+    mo.md(r"""
+    # Portfolios tested:
+    Various portfolios were modelled, including:
+    1. RSST, RSIT, RSSB (33/33/34) and (25/25/50)
+    2. RSST, RSIT, RSSY (33/33/34) and (25/25/50)
+    3. RSBY, RSST, RSSB, RSBT, RSIT, RSSY (16/16/16/16/16/20)
+
+    *A combination of RSST and RSIT was a logical choice (total market exposure), the main objective of testing was to determine the best diverisifiers.*
+
+    ###Results determined from:
+    Risk-adjusted returns, log equity, returns by percentage, rolling returns, drawdowns.
+    """)
+    return
 
 
 @app.cell
@@ -210,10 +319,12 @@ def _(Cols, set_portfolios, set_slots, slots):
         kind="success",
         disabled=total != 100,
         on_click=lambda _: set_portfolios(
-            lambda df: pl.concat([
-                df,
-                filled.select(pl.lit(name).alias("portfolio"), pl.all()),
-            ])
+            lambda df: pl.concat(
+                [
+                    df,
+                    filled.select(pl.lit(name).alias("portfolio"), pl.all()),
+                ]
+            )
         ),
     )
     return add_button, name, new_slot, remove_slots, total
@@ -232,8 +343,7 @@ def _(get_portfolios):
 @app.cell
 def _(portfolio_names, set_portfolios):
     remove_portfolios = (
-        portfolio_names
-        .iter()
+        portfolio_names.iter()
         .map(
             lambda n: mo.ui.button(
                 label="✕",
@@ -306,6 +416,7 @@ def _(
             gap=1,
         )
     )
+    return
 
 
 @app.cell(hide_code=True)
@@ -317,6 +428,7 @@ def _(Ticker, button, tickers):
             .map(Ticker.download)
             .for_each(lambda t: t.cleaned().sink_parquet(t.clean))
         )
+    return
 
 
 @app.cell
@@ -333,8 +445,7 @@ def _(Cols, Ticker, get_all_names, get_portfolios, refresh):
         windows: PyoSequence[int] = WINDOWS,
     ) -> PyoSequence[pl.Expr]:
         return Seq(
-            windows
-            .iter()
+            windows.iter()
             .map(lambda w: Cols.LogReturn.col().rolling_sum(w).pipe(long_short))
             .reduce(pl.Expr.add)
             .truediv(windows.len())
@@ -369,8 +480,7 @@ def _(Cols, Ticker, get_all_names, get_portfolios, refresh):
             .join(get_portfolios().lazy(), on=Cols.Ticker)
             .group_by(Cols.Date, "portfolio")
             .agg(
-                pl
-                .col("weight")
+                pl.col("weight")
                 .mul(Cols.LogReturn.col().exp())
                 .sum()
                 .truediv(pl.col("weight").sum())
@@ -387,8 +497,7 @@ def _(Cols, Ticker, get_all_names, get_portfolios, refresh):
             .filter(Cols.Date.col().ge(Cols.Date.col().min().over(Cols.Ticker).max()))
             .with_columns(
                 Cols.LogReturn.col().cum_sum().over(Cols.Ticker).alias("equity"),
-                Cols.LogReturn
-                .col()
+                Cols.LogReturn.col()
                 .exp()
                 .cum_prod()
                 .mul(100)
@@ -407,12 +516,10 @@ def _(Cols, Ticker, get_all_names, get_portfolios, refresh):
     df: pl.DataFrame = portfolios().collect()
 
     grouped = (
-        df
-        .lazy()
+        df.lazy()
         .group_by(Cols.Ticker)
         .agg(
-            Cols.LogReturn
-            .col()
+            Cols.LogReturn.col()
             .mean()
             .truediv(Cols.LogReturn.col().std())
             .mul(16)
@@ -435,6 +542,7 @@ def _(Cols, TEMPLATE, grouped):
         title="Risk adjusted returns",
         template=TEMPLATE,
     )
+    return
 
 
 @app.cell
@@ -447,6 +555,7 @@ def _(Cols, TEMPLATE, df: pl.DataFrame):
         template=TEMPLATE,
         title="Log equity",
     )
+    return
 
 
 @app.cell
@@ -460,13 +569,15 @@ def _(Cols, TEMPLATE, df: pl.DataFrame):
         title="Returns by percentage",
         log_y=True,
     )
+    return
 
 
 @app.cell(hide_code=True)
 def _():
     mo.md(r"""
-
+ 
     """)
+    return
 
 
 @app.cell(hide_code=True)
@@ -479,6 +590,7 @@ def _(Cols, TEMPLATE, df: pl.DataFrame):
         template=TEMPLATE,
         title="Rolling returns",
     )
+    return
 
 
 @app.cell
@@ -491,6 +603,7 @@ def _(Cols, TEMPLATE, df: pl.DataFrame):
         template=TEMPLATE,
         title="Drawdowns",
     )
+    return
 
 
 if __name__ == "__main__":
