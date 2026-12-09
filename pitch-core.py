@@ -1,7 +1,7 @@
 import marimo
 
 __generated_with = "0.25.2"
-app = marimo.App(width="full")
+app = marimo.App(width="full", layout_file="layouts/pitch-core.slides.json")
 
 with app.setup:
     from dataclasses import dataclass
@@ -181,6 +181,120 @@ def _(Cols, get_all_names, get_slots):
         .collect(Seq)
     )
     return (slots,)
+
+
+@app.cell
+def _():
+    return
+
+
+@app.cell(hide_code=True)
+def _():
+    mo.md(r"""
+    #What is Return Stacking?
+    "Layering one investment return on top of another, so that each $1 exposed provides more than $1 of market exposure". Also known as Portable Alpha (an investment strategy used to generate returns in excess of a specific market index)
+
+    How this works:
+    1. Choose a target index for beta exposure
+    2. Target return is then replicated using a market-linked instrument (requires cash through a margin requirement)
+    3. Invest the remaining funds in an alpha-seeking source (the alpha exposure generates the excess returns)
+    """)
+    return
+
+
+@app.cell(hide_code=True)
+def _():
+    mo.md(r"""
+    #Therefore, What is Returned Stacked ETFs?
+    Returned Stacked ETFs is an asset management company with 1.41 billion USD under management... their core idea can be summarized as capital efficiency. Their ETFs "stack" various assets, such as bonds, managed futures, yield, on top of core stock and bond exposure. Return Stacked ports alpha onto beta (allowing excess returns (alpha) without having to forego beta). Extra exposure is derived from leverage.
+    """)
+    return
+
+
+@app.cell(hide_code=True)
+def _():
+    mo.md(r"""
+    #Why is this attractive for investors?
+    Holding return stacked ETFs adds a diversifying asset class/alternative return strategy that doesn't require any "selling" or "adjusting the portfolio" to make room for these returns...
+    ###Instead, for every dollar invested, an extra dollar is basically stacked on top for free, and this extra dollar reaps the benefits from the diversification/alternative return strategy.
+
+    Summarized, the main benefits are: diversifcation without dilution, capital efficiency (leverage benefits without the direct individual exposure), reduced tracking error and crisis risk offset (e.g., holding an ETF with both stocks and bonds is beneficial during various crises)
+    """)
+    return
+
+
+@app.cell(hide_code=True)
+def _():
+    mo.md(r"""
+    #Trend and Carry
+    Trend and carry: complementary investing styles.
+
+    Trend following: follows sustained price moves ==> goes long when the market is up, short when the market is down; carry harvests yield/roll differences when prices stay flat (the expected return if the price does not change)/move towards spot.
+
+
+    An investor ideally wants both... captures uncorrelated risk-adjusted returns during a market shock (returns come from different sources): Blending them means at least one of them returns a hit during a market shock.
+
+    *The overall result is a higher Sharpe ratio, which means extra return for us despite doing almost nothing*.
+    """)
+    return
+
+
+@app.cell(hide_code=True)
+def _():
+    mo.md(r"""
+    # Core selection: Return Stacked ETFs
+    1. RSST: US stocks and managed futures, net assets $528.59 million, NAV: $31.89
+    2. RSIT: International stocks and managed futures, net assets: $19.85 million, NAV: $19.85
+    3. RSSB: Global stocks and bonds: $480.27 million, NAV: $480.27 million
+    4. RSBY: Bonds and futures yield, net assets: $44.75 million, NAV: $17.90
+    5. RSSY: US stocks and futures yields: $98.98 million, NAV: $24.29
+
+
+    *Futures yield: a systematic carry strat. traded through futures contracts --> commodities, currencies, bonds, equities... harvest roll yield/carry (economic return of holding an asset - holding cost).*
+
+    *Managed futures: traded futures contracts, both long and short... trend following.*
+    """)
+    return
+
+
+@app.cell(hide_code=True)
+def _():
+    mo.md(r"""
+    #Core selection: Return Stacked ETFs
+
+
+
+    | NAME | Exp. R. | YTD | AuM | Shares | Underlying / Liquidity |
+    |------|---------|-----|-----|--------|------------------------|
+    | RSST | 0.99% | +14.39% | $547 mill. | 152.6k | Treasury notes, euro FX, equity index |
+    | RSIT | 0.98% | +2.42% | N/A | 33.6k | Trend-following futures, MSCI and EAFE futures |
+    | RSSB | 0.39% | +27.92% | $488 mill. | 66.8k | Treasury futures |
+    | RSBY | 1.01% | N/A (recent) | $168 mill. | 25k | Moderate: commodities, contracts less deep than financial futures |
+    | RSSY | 0.99% | +16.28% | $102 mill. | 34.5k | Currency futures (high liquidity) |
+    """)
+    return
+
+
+@app.cell(hide_code=True)
+def _():
+    return
+
+
+@app.cell(hide_code=True)
+def _():
+    mo.md(r"""
+    # Portfolios tested:
+    Various portfolios were modelled, including:
+    1. RSST, RSIT, RSSB (33/33/34) and (25/25/50)
+    2. RSST, RSIT, RSSY (33/33/34) and (25/25/50)
+    3. RSBY, RSST, RSSB, RSBT, RSIT, RSSY (16/16/16/16/16/20)
+
+    *A combination of RSST and RSIT was a logical choice (total market exposure), the main objective of testing was to determine the best diverisifiers.*
+
+    ###Results determined from:
+    Risk-adjusted returns, log equity, returns by percentage, rolling returns, drawdowns.
+    """)
+    return
 
 
 @app.cell
@@ -493,14 +607,6 @@ def _(Cols, TEMPLATE, df: pl.DataFrame):
         title="Returns by percentage",
         log_y=True,
     )
-    return
-
-
-@app.cell(hide_code=True)
-def _():
-    mo.md(r"""
-
-    """)
     return
 
 
