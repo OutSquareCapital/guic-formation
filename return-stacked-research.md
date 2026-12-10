@@ -165,7 +165,8 @@ Les indices du JSON servent de cible d'ajustement ou d'ancrage mensuel ; seules 
 
 - **Le signal classique de momentum** (rendement sur L jours, ln(P_t / P_{t−L})) n'est qu'un cas particulier d'une famille plus générale : comparer une moyenne mobile courte du prix à une moyenne mobile longue (un « croisement »). Le momentum correspond à une moyenne « courte » d'un seul jour.
 - **Moyennes mobiles simples (SMA) ou exponentielles (EMA) ?** L'humain a écarté les EMA : à horizon égal, elles donnent implicitement plus de poids aux jours récents, donc biaisent vers le court terme sans le dire.
-- **La règle retenue :** toutes les paires (moyenne courte de 5 à 126 jours, moyenne longue de 21 à 504 jours), sans en choisir aucune, et on fait la moyenne de leurs signaux. Une seule exclusion, justifiée a priori : comparer le prix brut du jour à une moyenne (courte = 1 jour), trop bruité.
+- **La règle retenue :** une grille fixe de fenêtres espacées à peu près géométriquement, en jours de bourse : 5, 10, 21, 42, 63, 126, 189, 252, 378, 504 (d'une semaine à deux ans). On forme toutes les paires (courte, longue) de cette grille avec courte < longue, courte ≤ 126 et longue ≥ 21, soit 38 paires, sans en choisir aucune, et on fait la moyenne de leurs signaux. Pour chaque paire, le signal est l'écart entre les deux moyennes, divisé par son propre écart-type sur 252 jours, puis passé dans un tanh.
+  - Une seule exclusion, justifiée a priori : comparer le prix brut du jour à une moyenne (courte = 1 jour, 8 paires de plus), trop bruité.
   - Ma première grille EMA, trop pauvre, avait conclu à tort que les croisements ne battaient pas le momentum. La grille complète a inversé le verdict.
   - La robustesse vient de moyenner beaucoup de paramètres plutôt que de parier sur un seul.
 - **On a aussi testé le trend « cross-sectionnel »** : au lieu de regarder si chaque actif monte (trend « time series »), on classe les actifs entre eux et on achète les plus forts contre les plus faibles. Il a été écarté par un argument simple : avec 8 actifs, il revient au trend time series moins l'exposition nette du portefeuille (globalement acheteur ou vendeur). Or c'est précisément cette exposition nette que le fonds porte.
@@ -199,7 +200,7 @@ La position sur chaque ETF suit le signe de son carry : acheteur si le carry est
 
 **Côté signal, la percée est venue d'une idée de l'humain : utiliser aussi la variation du carry, pas seulement son niveau.**
 
-- **Pour mesurer cette variation,** on a appliqué au carry la même grille de croisements de moyennes mobiles que pour le trend. On l'a appelée **carry delta**, et le niveau **carry absolute**.
+- **Pour mesurer cette variation,** on a appliqué au carry la même grille de croisements de moyennes mobiles que pour le trend (pendant l'exploration, avec les 8 paires à courte = 1 jour en plus, soit 46 ; dans le code final, les mêmes 38 paires que le trend). On l'a appelée **carry delta**, et le niveau **carry absolute**.
 - **Seul, le carry delta ressemble à du trend,** et pour une bonne raison : quand le carry d'une obligation baisse, c'est que les taux longs baissent, donc que le prix de l'obligation monte.
 - **Combiné au niveau** (75 % absolute, 25 % delta), il améliore la période longue sans dégrader la récente.
 - **Lisser le niveau du carry n'a rien apporté.** Le carry est déjà une grandeur lente (des taux, des dividendes) ; le lisser n'ajoute que du retard. Ce qui marchait pour le trend (moyenner beaucoup d'horizons sur un prix bruité) ne marche pas sur une grandeur peu bruitée.
