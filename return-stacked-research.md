@@ -73,11 +73,29 @@ fonds = jambe classique + stratégie alternative − taux sans risque
 
 En retirant chaque jour la jambe classique (SPY pour les actions US, VT pour les actions mondiales), on isole le sleeve. Le problème devient « répliquer un sleeve », plus simple que « répliquer un fonds ». On a vérifié l'identité sur les fonds réels : l'écart résiduel reste entre 0 et −2 % par an.
 
+**Deux types de séries à ne pas confondre :**
+
+- **Les indices de référence mensuels**, téléchargés depuis le JSON de Return Stacked. Ce ne sont pas des fonds : ce sont les indices que Return Stacked cite pour décrire chaque stratégie, un point par mois depuis 1999. Pour le trend, c'est l'indice SG Trend (une moyenne d'une vingtaine de grands fonds trend) ; pour le carry, l'indice « Futures Yield ».
+- **Nos répliques journalières**, construites par nous : des portefeuilles d'ETF pilotés par une règle, qui donnent un rendement chaque jour.
+
+Les indices du JSON servent de cible d'ajustement ou d'ancrage mensuel ; seules nos répliques produisent du journalier.
+
+**Ces indices ne valent pas la même chose selon le sleeve,** et cette asymétrie a décidé de toute la suite :
+
+| Indice de référence   | Corrélation mensuelle avec le vrai sleeve | Ce qu'on en a fait                                                       |
+| --------------------- | ----------------------------------------- | ------------------------------------------------------------------------ |
+| Futures Yield (carry) | ~0.95-0.98                                | Ancrage mensuel exact de la série carry (section 5)                      |
+| SG Trend (trend)      | ~0.82                                     | Écarté comme cible ; réplique journalière construite de zéro (section 3) |
+
+- **Pour le carry,** l'indice suit si bien RSSY qu'on peut lui faire confiance mois par mois. Il ne restait qu'à lui donner un profil journalier.
+- **Pour le trend,** l'indice s'écarte trop de RSST pour servir de cible. L'explication la plus probable : SG Trend est une moyenne de gérants aux horizons et aux marchés très différents, alors que RSST suit une seule méthode. Le carry, lui, laisse peu de place aux choix de gérant : ses positions découlent presque mécaniquement des taux, des dividendes et des courbes de futures, donc un indice et un fonds carry se ressemblent forcément.
+- **Paradoxe qui en découle :** le sleeve dont l'indice est mauvais (trend) a fini avec la meilleure réplique journalière, parce qu'il a fallu la construire de A à Z. Le sleeve dont l'indice est excellent (carry) n'a jamais eu de bonne réplique ETF, et c'est l'indice qui porte la série.
+
 **Deux réalités pratiques ont fixé la façon d'évaluer :**
 
 - **Les fonds ont trop peu d'historique pour y ajuster quoi que ce soit.** Il fallait une période d'ajustement plus longue, contre une cible approchée :
-  - pour le trend, un mélange d'ETF trend existants (DBMF, KMLM), sur 2019-2023 ;
-  - pour le carry, un indice mensuel de carry publié par Return Stacked (« Futures Yield »), sur 2008-2024.
+  - pour le trend, un mélange d'ETF trend existants (DBMF, KMLM), sur 2019-2023, faute d'indice fiable ;
+  - pour le carry, l'indice mensuel Futures Yield, sur 2008-2024.
 
   La **période de validation** est la suite, après le lancement, contre le vrai fonds.
 
@@ -95,10 +113,10 @@ En retirant chaque jour la jambe classique (SPY pour les actions US, VT pour les
 **On a commencé par chercher un proxy existant, et on a fini par construire une réplique meilleure que les proxies.**
 
 - **Les candidats :**
-  - l'indice SG Trend, une moyenne de grands fonds trend, celui que Return Stacked cite comme référence ;
-  - KMLM et DBMF, deux ETF trend cotés.
+  - l'indice SG Trend du JSON, mensuel seulement et trop éloigné de RSST (section 2) ;
+  - KMLM et DBMF, deux ETF trend cotés, qui ont l'avantage d'exister en journalier.
 
-  SG Trend ne suivait le sleeve de RSST qu'à 0.82 en mensuel, et KMLM faisait pire.
+  KMLM seul faisait encore moins bien que SG Trend.
 
 - **Ce qui manquait à KMLM** (révélé par les régressions décrites juste après) : RSST prend des positions sur les actions, que KMLM ne trade pas, il est long sur les métaux, et court sur le yen et le franc suisse. DBMF couvre la partie actions, d'où l'idée d'un mélange 75 % DBMF / 25 % KMLM.
 - **On a ensuite ajusté l'exposition de ce mélange chaque jour** pour que sa vol des 63 derniers jours reste fixe, à 9.2 %. Ça a amélioré la corrélation, ce qui en dit long sur RSST lui-même : il garde un niveau de risque plus stable que DBMF et KMLM, qui laissent leur vol varier.
@@ -193,7 +211,7 @@ La position sur chaque ETF suit le signe de son carry : acheteur si le carry est
 
 ## 5. Du mensuel au journalier : un problème de statistique appliquée
 
-**Faute de réplique carry assez bonne, on a changé de stratégie.** L'indice mensuel « Futures Yield » suit le vrai sleeve à plus de 0.95 en mensuel. On garde donc ses rendements mensuels exacts, et on leur invente un profil journalier crédible.
+**Faute de réplique carry assez bonne, on a changé de stratégie.** Contrairement à SG Trend pour le trend, l'indice mensuel Futures Yield du JSON suit très bien le vrai sleeve (section 2). On garde donc ses rendements mensuels exacts, et notre réplique ETF ne sert plus qu'à leur donner un profil journalier crédible.
 
 **1. Le point de départ : tirer au hasard dans le réel.** L'humain a proposé de tirer au hasard parmi les rendements journaliers observés du vrai fonds, en s'inspirant d'un bootstrap qu'il avait écrit sur un autre projet.
 
