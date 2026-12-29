@@ -13,7 +13,6 @@ with app.setup(hide_code=True):
     import plotly.express as px
     import polars as pl
     import yfinance as yf
-    from pyochain import Iter, Seq
     from pyochain.abc import PyoIterator, PyoSequence
 
 
@@ -127,7 +126,9 @@ def _():
             )
 
     def get_all_names(folder: Path = CLEAN) -> PyoIterator[str]:
-        return Iter(folder.glob(f"*{PARQUET}")).map(lambda p: p.stem)
+        return iterator.from_iter(folder.glob(f"*{PARQUET}")).map(
+            lambda p: p.stem
+        )
 
     TICKERS = pl.Enum(get_all_names())
     return Cols, Etf, TEMPLATE, Ticker, get_all_names
@@ -170,7 +171,7 @@ def _():
 @app.cell(hide_code=True)
 def _(Cols, get_all_names, get_slots):
     slots = mo.ui.array(
-        Iter(get_slots().iter_rows())
+        iterator.from_iter(get_slots().iter_rows())
         .map_star(
             lambda t, w: mo.ui.dictionary(
                 {
@@ -296,7 +297,7 @@ def _(Cols, set_portfolios, set_slots, slots):
     )
     total = filled.select(pl.col("weight").sum()).item()
     name = (
-        Iter(filled.iter_rows())
+        iterator.from_iter(filled.iter_rows())
         .map_star(lambda t, w: t if w == 100 else f"{t} {w:g}")
         .join(" / ")
     )
@@ -305,7 +306,8 @@ def _(Cols, set_portfolios, set_slots, slots):
         on_click=lambda _: set_slots(pl.concat([current, current.clear(1)])),
     )
     remove_slots = mo.ui.array(
-        Iter(range(current.height))
+        Range(current.height)
+        .iter()
         .map(
             lambda i: mo.ui.button(
                 label="✕",
@@ -388,7 +390,7 @@ def _(
                 ),
                 mo.md("## Add portfolio"),
                 mo.vstack(
-                    Iter(slots.elements)
+                    iterator.from_iter(slots.elements)
                     .zip(remove_slots.elements)
                     .map_star(
                         lambda s, r: mo.hstack(
@@ -403,7 +405,7 @@ def _(
                 mo.hstack(
                     [
                         mo.md(
-                            Iter((name, f"Total: {total:g} %"))
+                            iterator.of(name, f"Total: {total:g} %")
                             .filter()
                             .join(" · ")
                         ),
@@ -414,7 +416,7 @@ def _(
                 ),
                 mo.md("## Portfolios"),
                 mo.vstack(
-                    Iter(portfolio_names)
+                    iterator.from_iter(portfolio_names)
                     .zip(remove_portfolios.elements)
                     .map_star(
                         lambda n, r: mo.hstack(
@@ -662,7 +664,7 @@ def _(Cols, TEMPLATE, df: pl.DataFrame):
 @app.cell(hide_code=True)
 def _(Cols, Etf, load_returns, portfolios, risk_adjusted):
     grid = (
-        Iter(Etf)
+        iterator.from_iter(Etf)
         .map(lambda e: pl.select(pl.int_range(0, 101, 10).alias(e)).lazy())
         .reduce(
             lambda acc, lf: acc.join(lf, how="cross").filter(
@@ -677,7 +679,7 @@ def _(Cols, Etf, load_returns, portfolios, risk_adjusted):
         .pipe(
             lambda weights: (
                 portfolios(
-                    Iter(Etf)
+                    iterator.from_iter(Etf)
                     .pipe(load_returns)
                     .pipe(
                         lambda returns: pl.concat(

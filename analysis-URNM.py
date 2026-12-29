@@ -1,6 +1,6 @@
 import marimo
 
-__generated_with = "0.25.2"
+__generated_with = "0.26.1"
 app = marimo.App(width="full", layout_file="layouts/analysis-URNM.slides.json")
 
 with app.setup:
@@ -12,11 +12,13 @@ with app.setup:
     import plotly.express as px
     import polars as pl
     import yfinance as yf
-    from pyochain import Seq
 
 
 @app.cell(hide_code=True)
 def _():
+    _DATA = Path("data")
+    RAW = _DATA.joinpath("raw")
+    CLEAN = _DATA.joinpath("clean")
     PARQUET = ".parquet"
 
     @dataclass(slots=True)
@@ -27,8 +29,8 @@ def _():
 
         @classmethod
         def from_name(cls, name: str) -> Self:
-            raw = Path(f"{name}_raw").with_suffix(PARQUET)
-            clean = Path(name).with_suffix(PARQUET)
+            raw = RAW.joinpath(name).with_suffix(PARQUET)
+            clean = CLEAN.joinpath(name).with_suffix(PARQUET)
             return cls(name, raw, clean)
 
     SPY = Ticker.from_name("URNM")
@@ -36,8 +38,7 @@ def _():
 
     def run_clean_up(ticker: Ticker) -> None:
         return (
-            pl
-            .scan_parquet(ticker.raw)
+            pl.scan_parquet(ticker.raw)
             .select(rename_all(ticker.name))
             .sink_parquet(ticker.clean)
         )
@@ -47,8 +48,7 @@ def _():
         suffix = f"', '{ticker_name}')"
         return (
             pl.col("Date").cast(pl.Date).name.to_lowercase(),
-            pl
-            .all()
+            pl.all()
             .exclude("Date")
             .name.replace(suffix, "", literal=True)
             .name.replace(prefix, "", literal=True)
@@ -84,10 +84,18 @@ def _(SPY):
         return pl.col("log_return").mul(expr.shift(1))
 
     def risk_adjusted_returns(expr: pl.Expr, window: int) -> pl.Expr:
-        return expr.rolling_sum(window).truediv(expr.rolling_std(window).mul(16))
+        return expr.rolling_sum(window).truediv(
+            expr.rolling_std(window).mul(16)
+        )
 
     def signal(window: int) -> pl.Expr:
-        return pl.col("log_return").rolling_sum(window).gt(0).cast(pl.Int8).alias("roc")
+        return (
+            pl.col("log_return")
+            .rolling_sum(window)
+            .gt(0)
+            .cast(pl.Int8)
+            .alias("roc")
+        )
 
     def log_equity_dd(expr: pl.Expr):
         return expr.sub(expr.cum_max()).exp().sub(1)
@@ -95,8 +103,7 @@ def _(SPY):
     def mean_reversion(window: int, bound: int) -> pl.Expr:
         expr = pl.col("log_return").rolling_sum(window)
         return (
-            expr
-            .sub(expr.rolling_mean(252, min_samples=252))
+            expr.sub(expr.rolling_mean(252, min_samples=252))
             .truediv(expr.rolling_std(252, min_samples=252))
             .mul(-1)
             .clip(-bound, bound)
@@ -107,28 +114,28 @@ def _(SPY):
 
     X = Seq([32, 64, 128, 256])
     LENGTHS = (
-        X
-        .iter()
+        X.iter()
         .map(lambda window: signal(window).alias(f"signal_{window}"))
         .reduce(lambda col1, col2: col1.add(col2))
         .truediv(X.len())
     )
     Y = Seq([4, 8, 16, 32])
     LENGTHS_MR = (
-        Y
-        .iter()
-        .map(lambda window: mean_reversion(window, 1).alias(f"signal_mr{window}"))
+        Y.iter()
+        .map(
+            lambda window: mean_reversion(window, 1).alias(
+                f"signal_mr{window}"
+            )
+        )
         .reduce(lambda col1, col2: col1.add(col2))
         .truediv(Y.len())
     )
     COLS = Seq("benchmark", "strat", "strat_mr", "composite_equity")
     df10 = (
-        pl
-        .scan_parquet(SPY.clean)
+        pl.scan_parquet(SPY.clean)
         .with_columns(pl.col("close").log().diff().alias("log_return"))
         .with_columns(
-            pl
-            .col("log_return")
+            pl.col("log_return")
             .rolling_std(window_size=20, min_samples=20)
             .mul(16)
             .alias("std"),
@@ -136,7 +143,10 @@ def _(SPY):
             LENGTHS_MR.alias("signal_mr"),
         )
         .with_columns(
-            pl.col("signal").add(pl.col("signal_mr")).truediv(2).alias("composite")
+            pl.col("signal")
+            .add(pl.col("signal_mr"))
+            .truediv(2)
+            .alias("composite")
         )
         .drop_nulls()
         .with_columns(
@@ -244,8 +254,12 @@ def _(log_equity_dd):
             ),
             log_return.rolling_skew(window_size=window).alias("bench_skew"),
             strat_returns.rolling_skew(window_size=window).alias("strat_skew"),
-            log_return.rolling_kurtosis(window_size=window).alias("bench_kurtosis"),
-            strat_returns.rolling_kurtosis(window_size=window).alias("strat_kurtosis"),
+            log_return.rolling_kurtosis(window_size=window).alias(
+                "bench_kurtosis"
+            ),
+            strat_returns.rolling_kurtosis(window_size=window).alias(
+                "strat_kurtosis"
+            ),
         )
 
 

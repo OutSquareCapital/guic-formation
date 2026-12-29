@@ -290,7 +290,7 @@ requires-dist = [
     { name = "plotly-stubs", specifier = ">=0.1.4" },
     { name = "polars", specifier = ">=2.0.0" },
     { name = "pyarrow", specifier = ">=26.0.0" },
-    { name = "pyochain", extras = ["prelude"], specifier = ">=0.28.0" },
+    { name = "pyochain", extras = ["prelude"], specifier = ">=0.31.0" },
     { name = "ruff", specifier = ">=0.17.1" },
     { name = "yfinance", specifier = ">=1.7.0" },
 ]
