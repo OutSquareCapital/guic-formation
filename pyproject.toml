@@ -6,7 +6,7 @@ readme = "README.md"
 requires-python = ">=3.14"
 dependencies = [
   "basedpyright>=1.40.2",
-  "marimo>=0.25.2",
+  "marimo[lsp,recommended]>=0.25.2",
   "plotly-stubs>=0.1.4",
   "plotly[express]>=7.1.0",
   "polars>=2.0.0",
