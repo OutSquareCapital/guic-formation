@@ -1,6 +1,7 @@
 import polars as pl
 
-from sleeves.common import ASSETS, RETURN_STACKED, beta, crossover, replica, sleeve
+from market import RETURN_STACKED
+from sleeves.common import ASSETS, beta, crossover, replica, sleeve
 
 (
     ASSETS

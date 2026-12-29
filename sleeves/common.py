@@ -1,18 +1,10 @@
 import math
-from pathlib import Path
-from typing import Final
 
 import polars as pl
 
-DATA: Final[Path] = Path("data")
-CLEAN: Final[Path] = DATA.joinpath("clean")
-RETURN_STACKED: Final[Path] = DATA.joinpath("return_stacked")
-TICKER = (
-    iterator
-    .from_iter(CLEAN.glob("*.parquet"))
-    .map(lambda path: path.stem)
-    .pipe(pl.Enum)
-)
+from market import CLEAN, RETURN_STACKED, get_all_names
+
+TICKER = get_all_names().pipe(pl.Enum)
 UNIVERSE = Seq(
     "SPY", "EFA", "EEM", "IEF", "TLT", "UUP", "FXE", "FXY", "GLD", "USO", "DBC"
 )

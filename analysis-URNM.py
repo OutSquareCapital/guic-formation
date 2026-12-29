@@ -3,85 +3,16 @@ import marimo
 __generated_with = "0.26.1"
 app = marimo.App(width="full", layout_file="layouts/analysis-URNM.slides.json")
 
-with app.setup:
-    from dataclasses import dataclass
-    from pathlib import Path
-    from typing import Self
-
+with app.setup(hide_code=True):
     import marimo as mo
     import plotly.express as px
     import polars as pl
-    import yfinance as yf
+    from plotly.graph_objects import Figure
+    from typing import Final
+    from market import TEMPLATE, Ticker, Cols
 
-
-@app.cell(hide_code=True)
-def _():
-    _DATA = Path("data")
-    RAW = _DATA.joinpath("raw")
-    CLEAN = _DATA.joinpath("clean")
-    PARQUET = ".parquet"
-
-    @dataclass(slots=True)
-    class Ticker:
-        name: str
-        raw: Path
-        clean: Path
-
-        @classmethod
-        def from_name(cls, name: str) -> Self:
-            raw = RAW.joinpath(name).with_suffix(PARQUET)
-            clean = CLEAN.joinpath(name).with_suffix(PARQUET)
-            return cls(name, raw, clean)
-
-    SPY = Ticker.from_name("URNM")
-    SPY
-
-    def run_clean_up(ticker: Ticker) -> None:
-        return (
-            pl.scan_parquet(ticker.raw)
-            .select(rename_all(ticker.name))
-            .sink_parquet(ticker.clean)
-        )
-
-    def rename_all(ticker_name: str) -> str:
-        prefix = "('"
-        suffix = f"', '{ticker_name}')"
-        return (
-            pl.col("Date").cast(pl.Date).name.to_lowercase(),
-            pl.all()
-            .exclude("Date")
-            .name.replace(suffix, "", literal=True)
-            .name.replace(prefix, "", literal=True)
-            .name.to_lowercase(),
-        )
-
-    def clean_raw_data(ticker: Ticker) -> pl.LazyFrame:
-        return pl.scan_parquet(ticker.raw).select(
-            pl.col("Date").cast(pl.Date).alias("date"),
-            pl.col(f"('Open', '{ticker.name}')").alias("open"),
-            pl.col(f"('High', '{ticker.name}')").alias("high"),
-            pl.col(f"('Low', '{ticker.name}')").alias("low"),
-            pl.col(f"('Close', '{ticker.name}')").alias("close"),
-        )
-
-    def download_ticker(ticker: Ticker) -> None:
-        data = yf.download(ticker.name, period="max")
-        pl.from_pandas(data, include_index=True).write_parquet(ticker.raw)
-
-    px.line(
-        pl.read_parquet(SPY.clean),
-        x="date",
-        y="close",
-        log_y=True,
-        template="plotly_dark",
-    )
-    return (SPY,)
-
-
-@app.cell
-def _(SPY):
-    def normalize(expr: pl.Expr):
-        return pl.col("log_return").mul(expr.shift(1))
+    def normalize(expr: pl.Expr) -> pl.Expr:
+        return Cols.LogReturn.col().mul(expr.shift(1))
 
     def risk_adjusted_returns(expr: pl.Expr, window: int) -> pl.Expr:
         return expr.rolling_sum(window).truediv(
@@ -90,20 +21,22 @@ def _(SPY):
 
     def signal(window: int) -> pl.Expr:
         return (
-            pl.col("log_return")
+            Cols.LogReturn
+            .col()
             .rolling_sum(window)
             .gt(0)
             .cast(pl.Int8)
             .alias("roc")
         )
 
-    def log_equity_dd(expr: pl.Expr):
+    def log_equity_dd(expr: pl.Expr) -> pl.Expr:
         return expr.sub(expr.cum_max()).exp().sub(1)
 
     def mean_reversion(window: int, bound: int) -> pl.Expr:
-        expr = pl.col("log_return").rolling_sum(window)
+        expr = Cols.LogReturn.col().rolling_sum(window)
         return (
-            expr.sub(expr.rolling_mean(252, min_samples=252))
+            expr
+            .sub(expr.rolling_mean(252, min_samples=252))
             .truediv(expr.rolling_std(252, min_samples=252))
             .mul(-1)
             .clip(-bound, bound)
@@ -112,16 +45,27 @@ def _(SPY):
             .alias("mr")
         )
 
-    X = Seq([32, 64, 128, 256])
+    def plot_stat(df: pl.DataFrame, stat: str) -> Figure:
+        return px.line(
+            df,
+            x="date",
+            y=df.select(pl.selectors.ends_with(f"_{stat}")).columns,
+            template=TEMPLATE,
+            title=stat.replace("_", " ").capitalize(),
+        )
+
+    X = Seq(32, 64, 128, 256)
+    Y = Seq(4, 8, 16, 32)
     LENGTHS = (
-        X.iter()
+        X
+        .iter()
         .map(lambda window: signal(window).alias(f"signal_{window}"))
         .reduce(lambda col1, col2: col1.add(col2))
         .truediv(X.len())
     )
-    Y = Seq([4, 8, 16, 32])
     LENGTHS_MR = (
-        Y.iter()
+        Y
+        .iter()
         .map(
             lambda window: mean_reversion(window, 1).alias(
                 f"signal_mr{window}"
@@ -130,137 +74,92 @@ def _(SPY):
         .reduce(lambda col1, col2: col1.add(col2))
         .truediv(Y.len())
     )
-    COLS = Seq("benchmark", "strat", "strat_mr", "composite_equity")
-    df10 = (
-        pl.scan_parquet(SPY.clean)
-        .with_columns(pl.col("close").log().diff().alias("log_return"))
-        .with_columns(
-            pl.col("log_return")
-            .rolling_std(window_size=20, min_samples=20)
-            .mul(16)
-            .alias("std"),
-            LENGTHS.alias("signal"),
-            LENGTHS_MR.alias("signal_mr"),
-        )
-        .with_columns(
-            pl.col("signal")
-            .add(pl.col("signal_mr"))
-            .truediv(2)
-            .alias("composite")
-        )
-        .drop_nulls()
-        .with_columns(
-            normalize(pl.col("signal")).cum_sum().alias("strat"),
-            normalize(pl.col("signal_mr")).cum_sum().alias("strat_mr"),
-            pl.col("log_return").cum_sum().alias("benchmark"),
-        )
-        .collect()
-    )
-    df10
-    return COLS, df10, log_equity_dd
-
-
-@app.cell
-def _(df10):
-    px.line(
-        df10,
-        x="date",
-        y=["strat_mr", "strat", "benchmark", "composite_equity"],
-        template="plotly_dark",
-    )
-
-
-@app.cell
-def _(df10):
-    px.line(
-        df10,
-        x="date",
-        y=["signal_mr", "signal", "composite"],
-        template="plotly_dark",
-    )
-
-
-@app.cell
-def _(COLS, df10):
-    px.line(
-        df10,
-        x="date",
-        y=COLS.iter().map(lambda c: f"{c}_drawdown").collect(list),
-        template="plotly_dark",
-    )
-
-
-@app.cell(hide_code=True)
-def _():
-    mo.md(r"""
-    # Analyzing the results
-
-    So, now that we have computed our strategy returns, we can analyze the results.
-
-    From this point, it's very easy to compute any statistics we want, and visualize them, to compare against our benchmark.
-
-    If it's not better than the benchmark, why bother implementing it?
-
-
-    ## Questions to ask yourself
-
-    - How does the equity curves compare?
-    - How does the relative performance compare, i.e on a given day, was it better to be in the benchmark or in the strategy?
-    - Are the extreme returns more on the upside or downside (skewness)?
-    - How much are those extreme returns influencing the strategy (kurtosis)?
-    """)
-
-
-@app.cell
-def _(log_equity_dd):
-    STATS_COLS = [
-        "bench_equity",
-        "strat_equity",
-        "bench_drawdown",
-        "strat_drawdown",
-        "relative_equity",
-        "relative_returns",
-        "rolling_relative_perf",
-        "bench_perf_ratio",
-        "strat_perf_ratio",
-        "bench_skew",
-        "strat_skew",
-        "bench_kurtosis",
-        "strat_kurtosis",
-    ]
 
     def get_stats(lf: pl.LazyFrame, window: int = 252) -> pl.LazyFrame:
-        strat_returns = pl.col("vol_target_returns")
-        log_return = pl.col("log_return")
-        relative_returns = strat_returns.sub(log_return)
-        strat_equity = strat_returns.cum_sum()
-        bench_equity = log_return.cum_sum()
-
-        return lf.with_columns(
-            strat_equity.alias("strat_equity"),
-            bench_equity.alias("bench_equity"),
-            relative_returns.alias("relative_returns"),
-            relative_returns.cum_sum().alias("relative_equity"),
-            relative_returns.rolling_sum(window_size=window).alias(
-                "rolling_relative_perf"
-            ),
-            bench_equity.pipe(log_equity_dd).alias("bench_drawdown"),
-            strat_equity.pipe(log_equity_dd).alias("strat_drawdown"),
-            strat_returns.pipe(_risk_adjusted_returns, window=window).alias(
-                "strat_perf_ratio"
-            ),
-            log_return.pipe(_risk_adjusted_returns, window=window).alias(
-                "bench_perf_ratio"
-            ),
-            log_return.rolling_skew(window_size=window).alias("bench_skew"),
-            strat_returns.rolling_skew(window_size=window).alias("strat_skew"),
-            log_return.rolling_kurtosis(window_size=window).alias(
-                "bench_kurtosis"
-            ),
-            strat_returns.rolling_kurtosis(window_size=window).alias(
-                "strat_kurtosis"
-            ),
+        returns = pl.col("benchmark", "strat", "strat_mr", "composite_equity")
+        equity = returns.cum_sum()
+        relative_returns = returns.exclude("benchmark").sub(
+            pl.col("benchmark")
         )
+        return (
+            lf
+            .with_columns(pl.col("close").log().diff().alias("log_return"))
+            .with_columns(
+                pl
+                .col("log_return")
+                .rolling_std(window_size=20, min_samples=20)
+                .mul(16)
+                .alias("std"),
+                LENGTHS.alias("signal"),
+                LENGTHS_MR.alias("signal_mr"),
+            )
+            .with_columns(
+                pl
+                .col("signal")
+                .add(pl.col("signal_mr"))
+                .truediv(2)
+                .alias("composite")
+            )
+            .drop_nulls()
+            .with_columns(
+                pl.col("signal").pipe(normalize).alias("strat"),
+                pl.col("signal_mr").pipe(normalize).alias("strat_mr"),
+                pl.col("composite").pipe(normalize).alias("composite_equity"),
+                pl.col("log_return").alias("benchmark"),
+            )
+            .with_columns(
+                equity,
+                equity.pipe(log_equity_dd).name.suffix("_drawdown"),
+                returns.pipe(risk_adjusted_returns, window=window).name.suffix(
+                    "_perf_ratio"
+                ),
+                returns.rolling_skew(window_size=window).name.suffix("_skew"),
+                returns.rolling_kurtosis(window_size=window).name.suffix(
+                    "_kurtosis"
+                ),
+                relative_returns.name.suffix("_relative_returns"),
+                relative_returns.cum_sum().name.suffix("_relative_equity"),
+                relative_returns.rolling_sum(window_size=window).name.suffix(
+                    "_rolling_relative_perf"
+                ),
+            )
+        )
+
+    DF: Final[pl.DataFrame] = (
+        Ticker.from_name("URNM").scan().pipe(get_stats).collect()
+    )
+
+
+@app.cell(hide_code=True)
+def _():
+    DF
+
+
+@app.cell(hide_code=True)
+def _():
+    px.line(
+        DF,
+        x="date",
+        y=["strat_mr", "strat", "benchmark", "composite_equity"],
+        template=TEMPLATE,
+        title="equity curves",
+    )
+
+
+@app.cell(hide_code=True)
+def _():
+    px.line(
+        DF,
+        x="date",
+        y=["signal_mr", "signal", "composite"],
+        template=TEMPLATE,
+        title="Signals",
+    )
+
+
+@app.cell(hide_code=True)
+def _():
+    plot_stat(DF, "drawdown")
 
 
 @app.cell(hide_code=True)
@@ -268,6 +167,31 @@ def _():
     mo.md(r"""
 
     """)
+
+
+@app.cell(hide_code=True)
+def _():
+    plot_stat(DF, "perf_ratio")
+
+
+@app.cell(hide_code=True)
+def _():
+    plot_stat(DF, "relative_equity")
+
+
+@app.cell(hide_code=True)
+def _():
+    plot_stat(DF, "rolling_relative_perf")
+
+
+@app.cell(hide_code=True)
+def _():
+    plot_stat(DF, "skew")
+
+
+@app.cell(hide_code=True)
+def _():
+    plot_stat(DF, "kurtosis")
 
 
 if __name__ == "__main__":
