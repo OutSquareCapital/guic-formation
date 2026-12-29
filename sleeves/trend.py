@@ -3,7 +3,8 @@ import polars as pl
 from sleeves.common import ASSETS, RETURN_STACKED, beta, crossover, replica, sleeve
 
 (
-    ASSETS.with_columns(
+    ASSETS
+    .with_columns(
         pl.col("excess_r").fill_null(0).log1p().cum_sum().over("ticker").alias("level")
     )
     .with_columns(pl.col("level").pipe(crossover).alias("position"))

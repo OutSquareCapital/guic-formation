@@ -1,7 +1,6 @@
 from datetime import date
 
 import polars as pl
-from pyochain import Dict, Iter, Seq
 
 from sleeves.common import (
     ASSETS,
@@ -28,7 +27,8 @@ tbill = pl.col("DTB3")
 us = pl.col("IR3TIB01USM156N")
 fit = pl.col("sleeve").is_not_null()
 daily = (
-    ASSETS.join(
+    ASSETS
+    .join(
         pl.scan_parquet(DATA.joinpath("dividends", "clean.parquet")).with_columns(
             pl.col("ticker").cast(TICKER)
         ),
@@ -36,14 +36,17 @@ daily = (
         how="left",
     )
     .join(
-        PRICES.filter(pl.col("ticker").is_in(FUTURES.keys()))
+        PRICES
+        .filter(pl.col("ticker").is_in(FUTURES.keys()))
         .with_columns(
-            pl.col("ticker")
+            pl
+            .col("ticker")
             .replace_strict(FUTURES, return_dtype=FUTURE)
             .alias("future")
         )
         .join(
-            pl.scan_parquet(DATA.joinpath("futures", "clean.parquet"))
+            pl
+            .scan_parquet(DATA.joinpath("futures", "clean.parquet"))
             .filter(pl.col("ticker").is_in(FUTURES.values()))
             .sort("ticker", "date")
             .select(
@@ -60,7 +63,8 @@ daily = (
             pl.col("r").sub(pl.col("r_future")).sub(pl.col("rf")).alias("roll")
         )
         .with_columns(
-            pl.when(pl.col("roll").abs().lt(0.2))
+            pl
+            .when(pl.col("roll").abs().lt(0.2))
             .then("roll")
             .rolling_mean(504, min_samples=252)
             .over("ticker")
@@ -70,7 +74,8 @@ daily = (
         .group_by("date")
         .agg(
             uso.alias("USO"),
-            uso.mul(0.6)
+            uso
+            .mul(0.6)
             .add(pl.col("roll").filter(pl.col("ticker").ne("USO")).mean().mul(0.4))
             .alias("DBC"),
         )
@@ -81,10 +86,11 @@ daily = (
     )
     .sort("date")
     .join_asof(
-        pl.scan_parquet(DATA.joinpath("fred", "clean.parquet"))
+        pl
+        .scan_parquet(DATA.joinpath("fred", "clean.parquet"))
         .group_by("date")
         .agg(
-            Iter(
+            iterator.of(
                 "DTB3",
                 "DGS10",
                 "DGS30",
@@ -97,7 +103,8 @@ daily = (
                 "IR3TIB01CHM156N",
             ).map(
                 lambda series: (
-                    pl.col("close")
+                    pl
+                    .col("close")
                     .filter(pl.col("ticker").eq(series))
                     .first()
                     .alias(series)
@@ -110,9 +117,11 @@ daily = (
     )
     .sort("ticker", "date")
     .with_columns(
-        pl.when(pl.col("ticker").is_in(Seq("SPY", "EFA", "EEM")))
+        pl
+        .when(pl.col("ticker").is_in(Seq("SPY", "EFA", "EEM")))
         .then(
-            pl.col("dividend")
+            pl
+            .col("dividend")
             .fill_null(0)
             .rolling_sum_by("date", "365d")
             .over("ticker")
@@ -146,7 +155,8 @@ daily = (
         .alias("carry")
     )
     .with_columns(
-        pl.col("carry")
+        pl
+        .col("carry")
         .shift(1)
         .sign()
         .over("ticker")
@@ -170,7 +180,8 @@ daily = (
     )
     .with_columns(
         pl.col("eps").sub(pl.col("eps").filter(fit).mean()),
-        Iter(0.25, 0.5, 0.75)
+        iterator
+        .of(0.25, 0.5, 0.75)
         .map(
             lambda q: pl.col("shock").gt(
                 pl.col("shock").filter(fit).quantile(q, "linear")
@@ -185,8 +196,10 @@ pool = daily.filter(fit).select(
 )
 log_return = pl.col("log_return")
 (
-    Iter(
-        daily.filter(pl.col("date").lt(REAL_FROM))
+    iterator
+    .of(
+        daily
+        .filter(pl.col("date").lt(REAL_FROM))
         .join(
             monthly("Futures Yield")
             .join(monthly("Treasury Bill"), on="m")
@@ -204,7 +217,8 @@ log_return = pl.col("log_return")
         .drop("eps")
         .join(pool, on=Seq("shock_class", "draw"))
         .with_columns(
-            pl.col("beta")
+            pl
+            .col("beta")
             .mul(pl.col("replica"))
             .add(pl.col("eps"))
             .log1p()
@@ -212,8 +226,10 @@ log_return = pl.col("log_return")
         )
         .select(
             "date",
-            log_return.add(
-                pl.col("fy")
+            log_return
+            .add(
+                pl
+                .col("fy")
                 .log1p()
                 .sub(log_return.sum().over("m"))
                 .truediv(pl.len().over("m"))
