@@ -5,8 +5,8 @@ app = marimo.App(width="full")
 
 with app.setup(hide_code=True):
     from datetime import date
-    from typing import Final
-
+    from typing import Final, TypedDict
+    from collections.abc import Sequence
     import marimo as mo
     import plotly.express as px
     import polars as pl
@@ -23,12 +23,21 @@ with app.setup(hide_code=True):
     from market import TEMPLATE, Cols
     from sleeves.common import BONDS, LEGS
 
-    RETAINED: Final = pl.DataFrame({
-        "portfolio": ("Max alts", "EW", "Max bonds"),
-        "stocks": 75,
-        "trend": (50, 40, 25),
-        "carry": (50, 40, 25),
-    })
+    class Alloc(TypedDict):
+        portfolio: str
+        stocks: int
+        trend: int
+        carry: int
+
+    def retained(*alloc: Alloc) -> pl.DataFrame:
+        return pl.from_dicts(alloc)
+
+    RETAINED: Final = retained(
+        {"portfolio": "Max alts", "stocks": 75, "trend": 50, "carry": 50},
+        {"portfolio": "EW", "stocks": 75, "trend": 40, "carry": 40},
+        {"portfolio": "Max bonds", "stocks": 75, "trend": 25, "carry": 25},
+        {"portfolio": "50/50/50/50", "stocks": 50, "trend": 50, "carry": 50},
+    )
     retained_backtest = backtest(RETAINED)
     components = (
         LEGS
@@ -350,7 +359,7 @@ def _():
         "rolling_return",
         "Rolling 1y return %",
         log_y=False,
-    )
+    ).add_hline(0)
 
 
 @app.cell(hide_code=True)
@@ -365,7 +374,9 @@ def _():
 
 @app.cell(hide_code=True)
 def _():
-    plot(retained_backtest, "rolling_sharpe", "Rolling 1y Sharpe", log_y=False)
+    plot(
+        retained_backtest, "rolling_sharpe", "Rolling 1y Sharpe", log_y=False
+    ).add_hline(0)
 
 
 @app.cell(hide_code=True)
@@ -375,7 +386,7 @@ def _():
         "rolling_relative_return",
         "Rolling 1y return vs 60/40 %",
         log_y=False,
-    )
+    ).add_hline(0)
 
 
 @app.cell(hide_code=True)
