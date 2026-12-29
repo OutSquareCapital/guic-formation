@@ -190,8 +190,13 @@ daily = (
         .alias("shock_class"),
     )
 )
-pool = daily.filter(fit).select(
-    "shock_class", "eps", pl.int_range(pl.len()).over("shock_class").alias("draw")
+pool = (
+    daily
+    .filter(fit)
+    .sort("date")
+    .select(
+        "shock_class", "eps", pl.int_range(pl.len()).over("shock_class").alias("draw")
+    )
 )
 log_return = pl.col("log_return")
 (
