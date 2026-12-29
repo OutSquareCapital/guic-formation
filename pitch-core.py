@@ -310,7 +310,8 @@ def _(
 def _(button, tickers):
     if button.value:
         (
-            Iter(tickers.value.upper().split())
+            iterator
+            .from_iter(tickers.value.upper().split())
             .map(Ticker.from_name)
             .map(Ticker.download)
             .for_each(lambda t: t.cleaned().sink_parquet(t.clean))
@@ -457,7 +458,7 @@ def _(get_portfolios, load_returns, portfolios, refresh, risk_adjusted):
     df: pl.DataFrame = portfolios(
         get_portfolios()
         .select(Cols.Ticker.col().unique())
-        .pipe(lambda df: Iter(df.to_series()))
+        .pipe(lambda df: iterator.from_iter(df.to_series()))
         .pipe(load_returns),
         get_portfolios().lazy(),
         aligned=True,
@@ -538,7 +539,7 @@ def _(df: pl.DataFrame):
 
 
 @app.cell(hide_code=True)
-def _(load_returns, portfolios, risk_adjusted):
+def _(portfolios, risk_adjusted):
     grid = (
         iterator
         .from_iter(Etf)
@@ -556,25 +557,7 @@ def _(load_returns, portfolios, risk_adjusted):
         .pipe(
             lambda weights: (
                 portfolios(
-                    iterator
-                    .from_iter(Etf)
-                    .pipe(load_returns)
-                    .pipe(
-                        lambda returns: pl.concat([
-                            returns,
-                            returns.filter(
-                                Cols.Ticker.col().eq(Etf.RSST),
-                                Cols.Date.col().lt(
-                                    Cols.Date
-                                    .col()
-                                    .filter(Cols.Ticker.col().eq(Etf.RSIT))
-                                    .min()
-                                ),
-                            ).with_columns(
-                                pl.lit(Etf.RSIT).alias(Cols.Ticker)
-                            ),
-                        ])
-                    ),
+                    pl.scan_parquet(RETURN_STACKED.joinpath("funds.parquet")),
                     weights.unpivot(
                         index="portfolio",
                         variable_name=Cols.Ticker,
@@ -639,36 +622,27 @@ def _(grid, metric, stocks):
 def _():
     stacked_idxs: pl.DataFrame = (
         pl
-        .scan_parquet(RETURN_STACKED.joinpath("trend.parquet"))
-        .join(
-            pl.scan_parquet(RETURN_STACKED.joinpath("carry.parquet")),
-            on=Cols.Date,
-        )
-        .sort(Cols.Date)
+        .scan_parquet(RETURN_STACKED.joinpath("funds.parquet"))
         .select(
             Cols.Date,
-            pl.col("trend", "carry").add(1).cum_prod().mul(100),
-        )
-        .unpivot(
-            index=Cols.Date,
-            variable_name=Cols.Ticker,
-            value_name="pct_equity",
+            Cols.Ticker,
+            Cols.LogReturn
+            .col()
+            .cum_sum()
+            .exp()
+            .mul(100)
+            .over(Cols.Ticker)
+            .alias("pct_equity"),
         )
         .collect()
     )
-    stacked_idxs
-    return (stacked_idxs,)
-
-
-@app.cell
-def _(stacked_idxs: pl.DataFrame):
     px.line(
         stacked_idxs,
         x=Cols.Date,
         y="pct_equity",
         color=Cols.Ticker,
         template=TEMPLATE,
-        title="Simulated trend and carry sleeves",
+        title="Stacked ETFs, simulated before launch",
         log_y=True,
     )
 
