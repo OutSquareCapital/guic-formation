@@ -16,6 +16,10 @@ PRICES = (
     .sort("ticker", "date")
     .with_columns(pl.col("close").pct_change().over("ticker").alias("r"))
 )
+WIDE = PRICES.pivot(
+    on="ticker", on_columns=TICKER.categories, index="date", values="r"
+)
+WORLD = pl.coalesce("VT", pl.mean_horizontal("VTI", "EFA"))
 
 
 def monthly(index: str) -> pl.LazyFrame:
@@ -48,6 +52,20 @@ RF = (
         .sub(1)
         .alias("rf"),
     )
+)
+LEGS = (
+    WIDE
+    .join(pl.scan_parquet(RETURN_STACKED.joinpath("trend.parquet")), on="date")
+    .join(pl.scan_parquet(RETURN_STACKED.joinpath("carry.parquet")), on="date")
+    .join(RF, on="date")
+)
+BONDS = (
+    pl
+    .col("SHY")
+    .mul(0.2)
+    .add(pl.col("IEF").mul(0.45))
+    .add(pl.col("TLT").mul(0.05))
+    .add(pl.col("rf").mul(0.3))
 )
 
 ASSETS = (

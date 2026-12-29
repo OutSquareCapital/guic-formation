@@ -111,3 +111,70 @@ class Ticker:
 
 def get_all_names(folder: Path = CLEAN) -> PyoIterator[str]:
     return iterator.from_iter(folder.glob(f"*{PARQUET}")).map(lambda p: p.stem)
+
+
+def portfolios(
+    returns: pl.LazyFrame, allocations: pl.LazyFrame, aligned: bool
+) -> pl.LazyFrame:
+    return (
+        returns
+        .join(allocations, on=Cols.Ticker)
+        .group_by(Cols.Date, "portfolio")
+        .agg(
+            pl
+            .col("weight")
+            .mul(Cols.LogReturn.col().exp())
+            .sum()
+            .truediv(pl.col("weight").sum())
+            .log()
+            .cast(pl.Float32)
+            .alias(Cols.LogReturn)
+        )
+        .sort(Cols.Date)
+        .select(
+            Cols.Date,
+            pl.col("portfolio").alias(Cols.Ticker),
+            Cols.LogReturn,
+        )
+        .pipe(
+            lambda lf: (
+                lf.filter(
+                    Cols.Date.col().ge(
+                        Cols.Date.col().min().over(Cols.Ticker).max()
+                    )
+                )
+                if aligned
+                else lf
+            )
+        )
+        .with_columns(
+            Cols.LogReturn
+            .col()
+            .cum_sum()
+            .over(Cols.Ticker)
+            .alias("equity"),
+            Cols.LogReturn
+            .col()
+            .exp()
+            .cum_prod()
+            .mul(100)
+            .over(Cols.Ticker)
+            .alias("pct_equity"),
+            Cols.LogReturn
+            .col()
+            .rolling_sum(252)
+            .over(Cols.Ticker)
+            .alias("roc"),
+        )
+        .with_columns(
+            pl
+            .col("equity")
+            .pipe(log_equity_dd)
+            .over(Cols.Ticker)
+            .alias("dd"),
+        )
+    )
+
+
+def log_equity_dd(expr: pl.Expr):
+    return expr.sub(expr.cum_max()).exp().sub(1).mul(100)

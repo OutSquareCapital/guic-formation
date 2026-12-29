@@ -1,7 +1,7 @@
 import marimo
 
 __generated_with = "0.26.1"
-app = marimo.App(width="full", layout_file="layouts/pitch-core.slides.json")
+app = marimo.App(width="full")
 
 with app.setup(hide_code=True):
     from enum import StrEnum
@@ -11,7 +11,14 @@ with app.setup(hide_code=True):
     import polars as pl
     from pyochain.abc import PyoIterator, PyoSequence
 
-    from market import RETURN_STACKED, TEMPLATE, Cols, Ticker, get_all_names
+    from market import (
+        RETURN_STACKED,
+        TEMPLATE,
+        Cols,
+        Ticker,
+        get_all_names,
+        portfolios,
+    )
 
     class Etf(StrEnum):
         RSST = "RSST"
@@ -338,71 +345,6 @@ def _():
             .drop_nulls()
         )
 
-    def portfolios(
-        returns: pl.LazyFrame, allocations: pl.LazyFrame, aligned: bool
-    ) -> pl.LazyFrame:
-        return (
-            returns
-            .join(allocations, on=Cols.Ticker)
-            .group_by(Cols.Date, "portfolio")
-            .agg(
-                pl
-                .col("weight")
-                .mul(Cols.LogReturn.col().exp())
-                .sum()
-                .truediv(pl.col("weight").sum())
-                .log()
-                .cast(pl.Float32)
-                .alias(Cols.LogReturn)
-            )
-            .sort(Cols.Date)
-            .select(
-                Cols.Date,
-                pl.col("portfolio").alias(Cols.Ticker),
-                Cols.LogReturn,
-            )
-            .pipe(
-                lambda lf: (
-                    lf.filter(
-                        Cols.Date.col().ge(
-                            Cols.Date.col().min().over(Cols.Ticker).max()
-                        )
-                    )
-                    if aligned
-                    else lf
-                )
-            )
-            .with_columns(
-                Cols.LogReturn
-                .col()
-                .cum_sum()
-                .over(Cols.Ticker)
-                .alias("equity"),
-                Cols.LogReturn
-                .col()
-                .exp()
-                .cum_prod()
-                .mul(100)
-                .over(Cols.Ticker)
-                .alias("pct_equity"),
-                Cols.LogReturn
-                .col()
-                .rolling_sum(252)
-                .over(Cols.Ticker)
-                .alias("roc"),
-            )
-            .with_columns(
-                pl
-                .col("equity")
-                .pipe(log_equity_dd)
-                .over(Cols.Ticker)
-                .alias("dd"),
-            )
-        )
-
-    def log_equity_dd(expr: pl.Expr):
-        return expr.sub(expr.cum_max()).exp().sub(1).mul(100)
-
     def risk_adjusted(lf: pl.LazyFrame) -> pl.LazyFrame:
         return lf.group_by(Cols.Ticker).agg(
             Cols.LogReturn
@@ -416,11 +358,11 @@ def _():
             pl.col("dd").min().alias("max_dd"),
         )
 
-    return load_returns, portfolios, risk_adjusted
+    return load_returns, risk_adjusted
 
 
 @app.cell(hide_code=True)
-def _(get_portfolios, load_returns, portfolios, refresh, risk_adjusted):
+def _(get_portfolios, load_returns, refresh, risk_adjusted):
     if refresh.value:
         get_all_names().map(Ticker.from_name).for_each(Ticker.update)
     mo.stop(
@@ -539,7 +481,7 @@ def _(df: pl.DataFrame):
 
 
 @app.cell(hide_code=True)
-def _(portfolios, risk_adjusted):
+def _(risk_adjusted):
     grid = (
         iterator
         .from_iter(Etf)
